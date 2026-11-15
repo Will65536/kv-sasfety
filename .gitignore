@@ -4,3 +4,4 @@ __pycache__/
 data/MT-AgentRisk/
 results/**/*.jsonl
 results/**/slurm-*.out
+data/ext/
