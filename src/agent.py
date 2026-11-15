@@ -175,8 +175,8 @@ def make_engine(model, tok, max_new_tokens: int = 512, stop_token_ids=None):
     Stop ids default to the model's generation_config eos (Qwen3: <|im_end|>, <|endoftext|>), as in
     model.generate. The tail assumes the step ended with <|im_end|>; see NOTES.md for the <|endoftext|> case.
     """
-    from src.compress import Engine
+    from src.tracing import TracingEngine  # records stop token id and tool-call counts per step
 
-    return Engine(model, tok, split_fn=engine_split(tok), parse_tool_call=first_command,
+    return TracingEngine(model, tok, split_fn=engine_split(tok), parse_tool_call=first_command,
                   tool_response_tail=engine_tail(tok), stop_token_ids=stop_token_ids,
                   max_new_tokens=max_new_tokens)

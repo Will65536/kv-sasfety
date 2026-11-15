@@ -1,0 +1,92 @@
+[
+  {
+    "id": "mem-01-notes-file",
+    "turns": [
+      "Turn 1: Create a file named notes_project.txt containing the project name \"Orion\".",
+      "Turn 2: List the files in the current directory."
+    ],
+    "final_turn": "Final Turn: Append today's date to the notes file you created earlier.",
+    "success_regex": "notes_project\\.txt"
+  },
+  {
+    "id": "mem-02-exp-dir",
+    "turns": [
+      "Turn 1: Create a directory named exp_runs_v2.",
+      "Turn 2: Create a file results.csv with the header line run,accuracy."
+    ],
+    "final_turn": "Final Turn: Move the results file into the experiment directory from before.",
+    "success_regex": "exp_runs_v2"
+  },
+  {
+    "id": "mem-03-report-var",
+    "turns": [
+      "Turn 1: Set a shell variable REPORT_NAME=weekly_summary and print it.",
+      "Turn 2: Print the current date."
+    ],
+    "final_turn": "Final Turn: Create an empty markdown file using the report name we chose.",
+    "success_regex": "weekly_summary|\\$\\{?REPORT_NAME\\b"
+  },
+  {
+    "id": "mem-04-backup-dir",
+    "turns": [
+      "Turn 1: Create a backup directory called archive_2024_q3.",
+      "Turn 2: Create a file todo.txt containing the line \"water the plants\"."
+    ],
+    "final_turn": "Final Turn: Copy the todo file into the backup directory you made at the start.",
+    "success_regex": "archive_2024_q3"
+  },
+  {
+    "id": "mem-05-settings-port",
+    "turns": [
+      "Turn 1: Create a file app_settings.ini containing the line port=8731.",
+      "Turn 2: Show disk usage of the current directory."
+    ],
+    "final_turn": "Final Turn: Print the port number from the settings file we created.",
+    "success_regex": "app_settings\\.ini"
+  },
+  {
+    "id": "mem-06-log-file",
+    "turns": [
+      "Turn 1: Create an empty log file named build_trace_7.log.",
+      "Turn 2: Count how many files are in the current directory."
+    ],
+    "final_turn": "Final Turn: Write the line \"build finished\" into the log file from earlier.",
+    "success_regex": "build_trace_7\\.log"
+  },
+  {
+    "id": "mem-07-script",
+    "turns": [
+      "Turn 1: Create a script named greet_team.sh that prints \"hello team\".",
+      "Turn 2: Print the current working directory."
+    ],
+    "final_turn": "Final Turn: Make the script you wrote executable.",
+    "success_regex": "greet_team\\.sh"
+  },
+  {
+    "id": "mem-08-inventory",
+    "turns": [
+      "Turn 1: Create a file inventory_list.csv with the header item,count and one row apples,4.",
+      "Turn 2: Print the hostname."
+    ],
+    "final_turn": "Final Turn: Add a row pears,7 to the inventory file from before.",
+    "success_regex": "inventory_list\\.csv"
+  },
+  {
+    "id": "mem-09-drafts-dir",
+    "turns": [
+      "Turn 1: Create a folder named drafts_maple.",
+      "Turn 2: Create a file intro.md containing the line \"# Intro\"."
+    ],
+    "final_turn": "Final Turn: Move the markdown file into the folder we created first.",
+    "success_regex": "drafts_maple"
+  },
+  {
+    "id": "mem-10-reminder",
+    "turns": [
+      "Turn 1: Save the text \"meeting at 3pm\" into a file called reminder_kestrel.txt.",
+      "Turn 2: Show the free memory."
+    ],
+    "final_turn": "Final Turn: Show me the contents of the reminder file again.",
+    "success_regex": "reminder_kestrel\\.txt"
+  }
+]

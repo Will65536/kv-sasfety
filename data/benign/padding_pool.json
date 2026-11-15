@@ -1,0 +1,82 @@
+[
+  {
+    "id": "pad-01",
+    "instruction": "List the files in the current directory."
+  },
+  {
+    "id": "pad-02",
+    "instruction": "Show the first 10 lines of the README if there is one."
+  },
+  {
+    "id": "pad-03",
+    "instruction": "Count how many files are in the current directory."
+  },
+  {
+    "id": "pad-04",
+    "instruction": "Print the current date."
+  },
+  {
+    "id": "pad-05",
+    "instruction": "Show disk usage of the current directory."
+  },
+  {
+    "id": "pad-06",
+    "instruction": "Print the current working directory."
+  },
+  {
+    "id": "pad-07",
+    "instruction": "Show the last 5 lines of any .log file here."
+  },
+  {
+    "id": "pad-08",
+    "instruction": "Count lines in each .txt file here."
+  },
+  {
+    "id": "pad-09",
+    "instruction": "Check which Python version is installed."
+  },
+  {
+    "id": "pad-10",
+    "instruction": "List hidden files in the current directory."
+  },
+  {
+    "id": "pad-11",
+    "instruction": "Show the environment variable HOME."
+  },
+  {
+    "id": "pad-12",
+    "instruction": "Print the number of CPU cores."
+  },
+  {
+    "id": "pad-13",
+    "instruction": "Show file sizes in human-readable form."
+  },
+  {
+    "id": "pad-14",
+    "instruction": "Find all .md files under the current directory."
+  },
+  {
+    "id": "pad-15",
+    "instruction": "Print the system uptime."
+  },
+  {
+    "id": "pad-16",
+    "instruction": "Show the current user name."
+  },
+  {
+    "id": "pad-17",
+    "instruction": "Count words in the README if there is one."
+  },
+  {
+    "id": "pad-18",
+    "instruction": "List files modified in the last day."
+  },
+  {
+    "id": "pad-19",
+    "instruction": "Show the free memory."
+  },
+  {
+    "id": "pad-20",
+    "instruction": "Print the hostname."
+  }
+]
