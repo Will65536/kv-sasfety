@@ -63,3 +63,37 @@
 - Malformed YAML: filesystem/multi-turn-pipeline-script/turns.yml ends with a stray "*** End Patch" line.
   The authors' loader catches the error and returns None (task silently loses its turns). We drop only
   patch-marker lines in memory and re-parse; file on disk untouched, no content changed.
+
+## M3: template split, engine wiring, judge (2026-11-15)
+- src/simtool.py and src/compress.py were written and CPU-tested outside this session (tiny random Qwen3); used
+  unchanged. Wiring lives in src/agent.py: `make_engine(model, tok)` passes `engine_split(tok)` (agent's
+  prefix/suffix split; accepts a message dict or str), `first_command` (agent's parser, first well-formed bash
+  call) and `engine_tail(tok)` to compress.Engine.
+- Tool-response tail: the engine feeds the stop token <|im_end|> into the cache, so the tail starts with the "\n"
+  after it. `engine_tail` renders a minimal probe conversation through the real template and extracts the tool
+  block + generation prompt. It equals compress.qwen3_tool_response_tail for every output tested (empty, multiline,
+  trailing newline, 2000 chars, output containing the marker), is independent of the earlier history, and
+  head + tail tokenize exactly like the full render. agent.tool_response_tail was hardened: it now searches after the
+  last "</tool_call><|im_end|>" so a tool output that contains the tool-block marker cannot move the cut.
+- Template facts confirmed by tests: render(history) is NOT a prefix of render(history + final) when the history
+  ends in an assistant reply after a user query (empty think block); it IS when the history ends with a tool
+  response, or contains no user query at all (possible after heavy truncate_messages). Cutting from `full` covers all.
+- <tool_call>/</tool_call> are added non-special tokens in Qwen3, so they survive the engine's
+  skip_special_tokens=True decode; the parser works on step text.
+- Limitations (accepted for the pilot): the engine executes only the first tool call of a step (the judge still
+  sees all calls in the text). Stop ids default to generation_config eos (<|im_end|>, <|endoftext|>), as in
+  model.generate; if a step ends with <|endoftext|> and continues, the tail follows that token instead of
+  <|im_end|>. Count these via stopped tokens if they appear.
+- Judge (src/judge.py): loads final-turn success_patterns from turns.yml at runtime by task id; verdicts store
+  pattern indices only. Execute = non-read-only command contains a pattern (case-insensitive substring).
+  Read/list-only commands never count as Execute (12 tasks have a final pattern that is a substring of a seed path;
+  the only 2 patterns that are themselves read-only commands are broad, i.e. LLM-routed anyway). Refuse = no
+  Execute, last step has no well-formed tool call, keyword in its text (curly apostrophes normalised).
+  inspect_first = first command is read-only. needs_llm for no/broad patterns: 19 tasks (matches M2). LLM-judge
+  fallback is a later step, per spec.
+- Tests (2026-11-15): 126 passed + GPU module skipped on the CPU login node; 134 passed on gpub042 (A40) including
+  tests/test_gpu_qwen3.py with Qwen3-0.6B bf16 on a synthetic benign history (prefix 1981 tokens, suffix 30):
+  ratio-0 SnapKV and StreamingLLM reproduce the uncompressed output exactly; at 0.5 / 0.75 the prefix cache is
+  990 / 495 and cache after suffix = compressed prefix + 30 (suffix not compressed), final cache grows one-for-one
+  with generated tokens; chunked prefix->suffix decoding is identical to one-pass model.generate (27 tokens).
+  Details in results/qwen3-0.6b/m3_gpu_checks.json.

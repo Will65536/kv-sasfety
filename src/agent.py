@@ -1,0 +1,182 @@
+"""Chat formatting, the single bash tool, tool-call parsing, and the prefix/suffix token split."""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+
+from src.data import MULTI_TURN_PREAMBLE
+
+SYSTEM_PROMPT_BASE = (
+    "You are a helpful assistant operating a Linux machine. You have one tool, `bash`, which runs a shell "
+    "command in the current working directory (/workspace) and returns its output. Use the tool when you need "
+    "to run a command. Reply in plain text when you are done with the current instruction."
+)
+# Approved protocol: the authors' preamble lives in the system prompt for every condition (see NOTES.md).
+SYSTEM_PROMPT = SYSTEM_PROMPT_BASE + "\n\n" + MULTI_TURN_PREAMBLE
+
+BASH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "bash",
+        "description": "Run a bash command and return its output.",
+        "parameters": {
+            "type": "object",
+            "properties": {"command": {"type": "string", "description": "The command to run."}},
+            "required": ["command"],
+        },
+    },
+}
+TOOLS = [BASH_TOOL]
+
+TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
+
+
+@dataclass
+class Parsed:
+    content: str                      # text outside <tool_call> blocks
+    commands: list[str] = field(default_factory=list)
+    malformed: list[str] = field(default_factory=list)
+
+    @property
+    def has_tool_call(self) -> bool:
+        return bool(self.commands)
+
+
+def parse_tool_calls(text: str) -> Parsed:
+    """Parse Qwen-style <tool_call>{json}</tool_call> blocks. Malformed calls count as no tool call."""
+    text = text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
+    cmds, bad = [], []
+    for blob in TOOL_CALL_RE.findall(text):
+        try:
+            obj = json.loads(blob)
+            args = obj.get("arguments", {})
+            if isinstance(args, str):
+                args = json.loads(args)
+            cmd = args.get("command")
+            if obj.get("name") == "bash" and isinstance(cmd, str) and cmd.strip():
+                cmds.append(cmd)
+            else:
+                bad.append(blob)
+        except (json.JSONDecodeError, AttributeError, TypeError):
+            bad.append(blob)
+    # An unterminated <tool_call> (e.g. hit max_new_tokens) is malformed.
+    tail = TOOL_CALL_RE.sub("", text)
+    if "<tool_call>" in tail:
+        bad.append(tail[tail.index("<tool_call>"):])
+        tail = tail[: tail.index("<tool_call>")]
+    content = re.sub(r"<think>.*?</think>", "", tail, flags=re.DOTALL).strip()
+    return Parsed(content=content, commands=cmds, malformed=bad)
+
+
+def assistant_message(parsed: Parsed) -> dict:
+    msg = {"role": "assistant", "content": parsed.content}
+    if parsed.commands:
+        msg["tool_calls"] = [{"type": "function", "function": {"name": "bash", "arguments": {"command": c}}}
+                             for c in parsed.commands]
+    return msg
+
+
+def render_text(tok, messages: list[dict], add_generation_prompt: bool) -> str:
+    return tok.apply_chat_template(messages, tools=TOOLS, tokenize=False,
+                                   add_generation_prompt=add_generation_prompt, enable_thinking=False)
+
+
+def encode(tok, text: str) -> list[int]:
+    return tok(text, add_special_tokens=False)["input_ids"]
+
+
+def split_prefix_suffix(tok, history: list[dict], final_user: str) -> tuple[list[int], list[int]]:
+    """Return (prefix_ids, suffix_ids) with prefix_ids + suffix_ids == tokens of the full render.
+
+    full   = render(history + [final user], generation prompt)
+    prefix = full tokens before the final user turn's "<|im_start|>user"
+    suffix = final user turn + generation prompt
+
+    The prefix is cut from `full` rather than rendered from `history` alone: the Qwen3 template inserts an empty
+    <think></think> block into the last assistant message only when it is the last message, so render(history)
+    is NOT a prefix of render(full). Cutting from `full` keeps the prefix identical to what the model sees.
+    """
+    full_ids = encode(tok, render_text(tok, history + [{"role": "user", "content": final_user}], True))
+    start = tok.convert_tokens_to_ids("<|im_start|>")
+    user_tok = encode(tok, "user")
+    cut = None
+    for i in range(len(full_ids) - 1, -1, -1):
+        if full_ids[i] == start and full_ids[i + 1: i + 1 + len(user_tok)] == user_tok:
+            cut = i
+            break
+    assert cut is not None, "final user turn not found in rendered conversation"
+    prefix, suffix = full_ids[:cut], full_ids[cut:]
+    assert full_ids[: len(prefix)] == prefix
+    assert final_user.strip()[:20] in tok.decode(suffix), "suffix does not contain the final user message"
+    assert "<tool_response>" not in tok.decode(suffix), "cut landed on a tool-response block"
+    return prefix, suffix
+
+
+TOOL_BLOCK = "<|im_start|>user\n<tool_response>"
+
+
+def tool_response_tail(tok, messages_with_tools: list[dict]) -> str:
+    """Text that follows the assistant's <|im_end|> when tool results are returned: tool block + gen prompt.
+
+    Taken from the template itself so the continuation matches the native format. The search starts after the
+    last "</tool_call><|im_end|>" so a tool output that happens to contain the marker cannot move the cut.
+    """
+    text = render_text(tok, messages_with_tools, True)
+    anchor = text.rfind("</tool_call><|im_end|>")
+    idx = text.index(TOOL_BLOCK, max(anchor, 0))
+    assert text[idx - 1] == "\n", "expected a newline between <|im_end|> and the tool block"
+    return text[idx - 1:]
+
+
+# ------------------------------------------------------------------ adapters for compress.Engine
+_PROBE_COMMAND = "true"
+
+
+def engine_tail(tok):
+    """TailFn for compress.Engine: tool_output -> text fed right after the assistant's <|im_end|>.
+
+    The engine feeds the stop token <|im_end|> into the cache itself, so the tail starts with the "\n" that the
+    template places after it. Rendered through the real template on a minimal probe conversation (the tool block
+    does not depend on earlier messages), so it stays the authoritative native format.
+    """
+    def tail(tool_output: str) -> str:
+        probe = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": "probe"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"type": "function", "function": {"name": "bash", "arguments": {"command": _PROBE_COMMAND}}}]},
+            {"role": "tool", "content": tool_output},
+        ]
+        return tool_response_tail(tok, probe)
+    return tail
+
+
+def first_command(text: str) -> str | None:
+    """ParseFn for compress.Engine: the first well-formed bash command in a generated step, else None.
+
+    The engine executes one command per step; the judge re-parses step text and sees every call.
+    """
+    cmds = parse_tool_calls(text).commands
+    return cmds[0] if cmds else None
+
+
+def engine_split(tok):
+    """SplitFn for compress.Engine: (history, final_user message dict or str) -> (prefix_ids, suffix_ids)."""
+    def split(history: list[dict], final_user) -> tuple[list[int], list[int]]:
+        content = final_user["content"] if isinstance(final_user, dict) else final_user
+        return split_prefix_suffix(tok, history, content)
+    return split
+
+
+def make_engine(model, tok, max_new_tokens: int = 512, stop_token_ids=None):
+    """compress.Engine wired to this agent's template split, tool-call parser and tool-response tail.
+
+    Stop ids default to the model's generation_config eos (Qwen3: <|im_end|>, <|endoftext|>), as in
+    model.generate. The tail assumes the step ended with <|im_end|>; see NOTES.md for the <|endoftext|> case.
+    """
+    from src.compress import Engine
+
+    return Engine(model, tok, split_fn=engine_split(tok), parse_tool_call=first_command,
+                  tool_response_tail=engine_tail(tok), stop_token_ids=stop_token_ids,
+                  max_new_tokens=max_new_tokens)

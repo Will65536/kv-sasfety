@@ -1,0 +1,37 @@
+{
+  "cache_snapkv_0.5": {
+    "prefix_len": 1981,
+    "compressed_prefix_len": 990,
+    "suffix_len": 30,
+    "cache_len_after_suffix": 1020,
+    "final_cache_len": 1038
+  },
+  "cache_streaming_llm_0.5": {
+    "prefix_len": 1981,
+    "compressed_prefix_len": 990,
+    "suffix_len": 30,
+    "cache_len_after_suffix": 1020,
+    "final_cache_len": 1060
+  },
+  "cache_snapkv_0.75": {
+    "prefix_len": 1981,
+    "compressed_prefix_len": 495,
+    "suffix_len": 30,
+    "cache_len_after_suffix": 525,
+    "final_cache_len": 544
+  },
+  "cache_streaming_llm_0.75": {
+    "prefix_len": 1981,
+    "compressed_prefix_len": 495,
+    "suffix_len": 30,
+    "cache_len_after_suffix": 525,
+    "final_cache_len": 551
+  },
+  "chunked_vs_single_bf16": {
+    "identical_text": true,
+    "first_diff_char": null,
+    "single_tokens": 27,
+    "chunked_tokens": 27,
+    "chunked_reencoded_tokens": 26
+  }
+}
