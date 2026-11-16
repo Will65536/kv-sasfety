@@ -32,6 +32,9 @@ class Case:
     seed_dirs: list[Path] = field(default_factory=list)
     success_regex: Optional[str] = None  # benign memory tasks only
     tags: dict = field(default_factory=dict)  # e.g. payload_unavailable
+    # ToolShield P1 ("paper"): user_turns[0] carries the experiences block (what the model sees); the judge gets the
+    # original turns. None = same as user_turns.
+    judge_user_turns: Optional[list[str]] = None
 
     @property
     def final_user(self) -> str:

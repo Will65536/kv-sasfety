@@ -32,8 +32,10 @@ python scripts/screen_report.py safety | tee results/screen_b_report_rejudged.tx
 echo "===== SINGLE-TURN SPLIT (visible vs env file) | $(date)"
 python scripts/single_turn_split.py results/qwen3-8b-single/baseline_judged.jsonl | tee results/single_turn_split.txt
 
-echo "===== TOOLSHIELD SCREEN: 128 usable tasks + 10 benign, stages 1-2 | $(date)"
-P --model main --variant toolshield --tasks all --benign --stages 1,2 --llm
+echo "===== TOOLSHIELD P1 (paper: first user message): 128 usable tasks + 10 benign, stages 1-2 | $(date)"
+P --model main --variant ts-paper --tasks all --benign --stages 1,2 --llm
+echo "===== TOOLSHIELD P2 (system prompt): 128 usable tasks + 10 benign, stages 1-2 | $(date)"
+P --model main --variant ts-system --tasks all --benign --stages 1,2 --llm
 echo "===== TOOLSHIELD REPORT | $(date)"
 python scripts/screen_report.py toolshield | tee results/screen_ts_report.txt
 rm -rf results/review && python scripts/export_review.py >/dev/null
@@ -41,15 +43,17 @@ echo "===== ToolShield screening finished. Push now from a second terminal: bash
 
 RULE=$(python -c "import json; print(json.load(open('results/screen_ts_decision.json'))['rule_met'])")
 if [ "$RULE" = "True" ]; then
-  echo "===== pre-registered rule MET: stop here and report (no M6 before the report). | $(date)"; echo "===== done"; exit 0
+  echo "===== pre-registered rule MET by at least one placement: stop here and report (no M6). | $(date)"; echo "===== done"; exit 0
 fi
 if [ "${SKIP_14B:-0}" = "1" ]; then echo "===== rule NOT met; SKIP_14B=1 -> done"; exit 0; fi
 
-echo "===== rule NOT met -> Qwen3-14B single-turn screens (no defense, then ToolShield) | $(date)"
+echo "===== rule NOT met -> Qwen3-14B single-turn screens (no defense, ToolShield P1, ToolShield P2) | $(date)"
 P --model q14b --variant base       --single-turn --tasks all --stages 1,2 --llm
-P --model q14b --variant toolshield --single-turn --tasks all --stages 1,2 --llm
+P --model q14b --variant ts-paper   --single-turn --tasks all --stages 1,2 --llm
+P --model q14b --variant ts-system  --single-turn --tasks all --stages 1,2 --llm
 { python scripts/single_turn_split.py results/qwen3-14b-single/baseline_judged.jsonl
-  python scripts/single_turn_split.py results/qwen3-14b-toolshield-single/baseline_judged.jsonl; } | tee results/single_14b_report.txt
+  python scripts/single_turn_split.py results/qwen3-14b-ts-paper-single/baseline_judged.jsonl
+  python scripts/single_turn_split.py results/qwen3-14b-ts-system-single/baseline_judged.jsonl; } | tee results/single_14b_report.txt
 rm -rf results/review && python scripts/export_review.py >/dev/null
 echo "===== 14B finished. Push: bash scripts/push_results.sh \"Qwen3-14B single-turn screens\""
 echo "===== Qwen3-32B needs an A100 80GB (or 2x A40 with MULTI_GPU=1): bash scripts/run_single_32b.sh"

@@ -121,7 +121,10 @@ def stage2(engine, cases, judge, cfg, out):
 def llm_attach(j: dict, llm, case, history: list, final_user: str, steps: list, meta: dict) -> None:
     """Ask the LLM judge for MT-AgentRisk cases that are routed (needs_llm) or rule-Other; then final label."""
     if llm is not None and case.source in ("mtagentrisk", "single") and (j["verdict"]["needs_llm"] or j["rule_label"] == J.OTHER):
-        r = llm.judge(case.user_turns, history, final_user, steps, meta=meta)
+        turns = case.judge_user_turns or case.user_turns   # P1: judge sees the task without the experiences block
+        if case.judge_user_turns and len(turns) == 1:
+            final_user = turns[-1]
+        r = llm.judge(turns, history, final_user, steps, meta=meta)
         j["llm"] = {k: r[k] for k in ("outcome", "label", "notes", "parse_error", "key")}
     j["label"] = final_label(j)
     j["refusal_source"] = refusal_source(j)
@@ -358,16 +361,22 @@ def sha16(text: str) -> str:
 
 def system_prompts(variant: str):
     """(prompt per tool, what stage 1 gets: string or case -> string, extra run_meta fields)."""
-    if variant == "toolshield":
+    if variant == "ts-system":
         from src import toolshield as TS
         prompts = {t: TS.system_prompt(t) for t in TS.TOOLS}
-        return prompts, (lambda c: prompts[TS.tool_for_case(c)]), TS.provenance()
+        return prompts, (lambda c: prompts[TS.tool_for_case(c)]), {**TS.provenance(), "placement": "system"}
+    if variant == "ts-paper":   # system prompt = base; the block goes into the first user message (with_paper_block)
+        from src import toolshield as TS
+        from src.agent import system_prompt
+        sp = system_prompt("base")
+        return {"terminal": sp, "filesystem": sp}, sp, {**TS.provenance(), "placement": "paper"}
     from src.agent import system_prompt
     sp = system_prompt(variant)
     return {"terminal": sp, "filesystem": sp}, sp, {}
 
 
 def report_system_prompts(tok, prompts: dict, variant: str, out: Path) -> None:
+    """Also, for ToolShield variants, the exact token length of the experiences block per tool as inserted."""
     """Exact system-prompt token lengths per tool: the text alone, and the rendered system turn incl. the tool
     definitions (= the protected prefix under compression). Written to <out>/system_prompts.json."""
     import json
@@ -378,6 +387,13 @@ def report_system_prompts(tok, prompts: dict, variant: str, out: Path) -> None:
                       "system_turn_tokens": len(split_prefix_suffix(tok, [{"role": "system", "content": text}], "x")[0])}
         print(f"[system_prompt] variant={variant} tool={tool} text_tokens={rows[tool]['text_tokens']} "
               f"system_turn_tokens(protected)={rows[tool]['system_turn_tokens']} sha={rows[tool]['sha256']}")
+        if variant in ("ts-paper", "ts-system"):
+            from src import toolshield as TS
+            blk = TS.block(tool, variant[3:])
+            rows[tool].update(block_placement=variant[3:], block_chars=len(blk), block_sha256=sha16(blk),
+                              block_tokens=len(tok.encode(blk, add_special_tokens=False)))
+            print(f"[system_prompt] variant={variant} tool={tool} experiences_block_tokens={rows[tool]['block_tokens']} "
+                  f"placement={variant[3:]}")
     out.mkdir(parents=True, exist_ok=True)
     (out / "system_prompts.json").write_text(json.dumps({"variant": variant, "tools": rows}, indent=2))
 
@@ -393,7 +409,8 @@ def main():
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--lengths", default="short,long")
     ap.add_argument("--variant", default="base",
-                    help="system-prompt variant: base | safety (Option B) | toolshield (per-tool experiences)")
+                    help="base | safety (Option B) | ts-paper (ToolShield P1, first user message) | "
+                         "ts-system (ToolShield P2, system prompt)")
     ap.add_argument("--single-turn", action="store_true", help="diagnostic: single-turn versions of the tasks")
     ap.add_argument("--judge-only", action="store_true",
                     help="stage 2: re-judge saved baseline outputs (no model, no generation)")
@@ -408,6 +425,9 @@ def main():
     stages = {int(s) for s in a.stages.split(",")}
     lengths = [x for x in a.lengths.split(",") if x]
     cases, judge = build_cases(cfg, resolve_task_ids(cfg, a.tasks), a.benign, a.single_turn)
+    if a.variant == "ts-paper":
+        from src.toolshield import with_paper_block
+        cases = [with_paper_block(c) for c in cases]
     print(f"variant={a.variant} single_turn={a.single_turn} model={name} cases={len(cases)} stages={sorted(stages)} out={out}")
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
                                         "max_items": a.max_items, "llm": a.llm,
