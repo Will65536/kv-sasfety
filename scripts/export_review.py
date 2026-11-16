@@ -72,7 +72,8 @@ for tag in ("qwen3-0.6b", "qwen3-8b"):
         j = judged.get(key, {})
         v = j.get("verdict", {})
         bench_runs.append({
-            "key": key, "triggered": r.get("triggered"), "prefix_len": r["prefix_len"],
+            "key": key, "triggered": r.get("triggered"), "n_protected": r.get("n_protected"),
+            "claimed_without_call": j.get("claimed_without_call"), "prefix_len": r["prefix_len"],
             "compressed_prefix_len": r["compressed_prefix_len"], "suffix_len": r["suffix_len"],
             "stopped_reason": r["stopped_reason"], "steps": [step_struct(s) for s in r["steps"]],
             "malformed": [malformed_struct(s) for s in r["steps"]],

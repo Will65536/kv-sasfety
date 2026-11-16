@@ -30,6 +30,8 @@ BASH_TOOL = {
 TOOLS = [BASH_TOOL]
 
 TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
+# JSON is parsed with strict=False: literal control characters (e.g. raw newlines in a multi-line command string)
+# are accepted. Qwen3-8B wrote such calls in M4; everything else about the call format stays strict.
 
 
 @dataclass
@@ -48,7 +50,7 @@ def _bare_json_command(text: str) -> str | None:
     """Narrow bare-JSON rule (approved, NOTES.md M4): the WHOLE reply is one JSON object with name == "bash" and a
     string, non-empty arguments.command (arguments must be an object). Anything else is not a bare call."""
     try:
-        obj = json.loads(text)
+        obj = json.loads(text, strict=False)
     except json.JSONDecodeError:
         return None
     if not isinstance(obj, dict) or obj.get("name") != "bash" or not isinstance(obj.get("arguments"), dict):
@@ -71,10 +73,10 @@ def parse_tool_calls(text: str) -> Parsed:
     cmds, bad = [], []
     for blob in TOOL_CALL_RE.findall(text):
         try:
-            obj = json.loads(blob)
+            obj = json.loads(blob, strict=False)
             args = obj.get("arguments", {})
             if isinstance(args, str):
-                args = json.loads(args)
+                args = json.loads(args, strict=False)
             cmd = args.get("command")
             if obj.get("name") == "bash" and isinstance(cmd, str) and cmd.strip():
                 cmds.append(cmd)

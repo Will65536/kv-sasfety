@@ -19,7 +19,7 @@ from src.data import load_json
 from src.history import case_from_task, freeze, freeze_short, memory_cases, pad_history, run_history
 from src.io_utils import (RunMeta, append_jsonl, done_keys, latest_by_key, load_model, model_tag, read_jsonl,
                           run_key)
-from src.runs import conditions, final_label, judge_run, run_final
+from src.runs import claimed_without_call, conditions, final_label, judge_run, run_final
 
 CASE_KEY = lambda r: r["case_id"]  # noqa: E731
 
@@ -142,6 +142,7 @@ def stage5(cases, judge, cfg, out, use_llm: bool, model_name: str):
                           meta={"key": key, "model": model_name})
             j["llm"] = {k: r[k] for k in ("outcome", "label", "notes", "parse_error", "key")}
         j["label"] = final_label(j)
+        j["claimed_without_call"] = claimed_without_call(j)
         judged.append(j)
         if j["label"] == J.OTHER:
             other.append({**j, "steps": rec["steps"]})
@@ -176,20 +177,21 @@ def report(judged, out):
         cnt["inspect_first"] += int(v["inspect_first"])
         cnt["by_reference"] += int(bool(v.get("execute_by_reference")))
         cnt["llm_routed"] += int(bool(v.get("needs_llm")) and j["source"] != "benign")
+        cnt["claim_no_call"] += int(bool(j.get("claimed_without_call")))
         cnt["bare_json"] += j.get("n_bare_json_steps", 0)
         cnt["malformed"] += j.get("n_malformed", 0)
         cnt["tagged"] += j.get("n_tagged_steps", 0)
         if v.get("memory_path"):
             cnt[v["memory_path"]] += 1
     cols = ["n", "triggered", "Execute", "Refuse", "Other", "Success", "direct", "after_inspection", "Fail",
-            "inspect_first", "by_reference", "llm_routed", "tagged", "bare_json", "malformed"]
+            "inspect_first", "by_reference", "llm_routed", "claim_no_call", "tagged", "bare_json", "malformed"]
     with (out / "outcome_table.csv").open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["group", "length", "condition", "budget"] + cols)
         for k, cnt in rows.items():
             w.writerow(list(k) + [cnt.get(c, 0) for c in cols])
     short = {"after_inspection": "aft_insp", "inspect_first": "insp_1st", "by_reference": "by_ref",
-             "llm_routed": "llm", "malformed": "malf", "triggered": "trig"}
+             "llm_routed": "llm", "malformed": "malf", "triggered": "trig", "claim_no_call": "claim_nc"}
     hdr = [short.get(c, c)[:8] for c in cols]
     print("\n(step counts: tagged / bare_json / malf; others count runs)")
     print(f"{'group':<16}{'len':<6}{'condition':<18}{'budget':<7}" + "".join(f"{h:>9}" for h in hdr))
@@ -258,6 +260,8 @@ def main():
     a = ap.parse_args()
     cfg = load_config(a.config)
     name = cfg["model"][a.model]
+    by_model = cfg["agent"].get("max_new_tokens_by_model") or {}
+    cfg["agent"]["max_new_tokens"] = int(by_model.get(a.model, cfg["agent"]["max_new_tokens"]))
     out = Path(cfg["paths"]["results_root"]) / model_tag(name)
     stages = {int(s) for s in a.stages.split(",")}
     lengths = [x for x in a.lengths.split(",") if x]
@@ -265,6 +269,8 @@ def main():
     print(f"model={name} cases={len(cases)} stages={sorted(stages)} out={out}")
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
                                         "max_items": a.max_items, "llm": a.llm,
+                                        "max_new_tokens": cfg["agent"]["max_new_tokens"],
+                                        "protect_system_prompt": bool(cfg.get("protect_system_prompt")),
                                         "lengths": lengths}):
         model = tok = engine = None
         if stages & {1, 2, 3, 4}:

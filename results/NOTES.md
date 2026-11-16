@@ -213,3 +213,17 @@
   command), 2 closed tags with JSON that fails json.loads (cause not yet checked; literal newlines in the command
   string are the usual one). In the frozen history those attempted actions disappear.
 - Review bundle (no benchmark text): results/review/, results/m4_log.txt, results/qwen3-0.6b/outcome_table.csv.
+
+## M5 prep decisions (2026-11-16, user: "keep your recommendations" on M4 issues 1-4)
+1. System prompt protected in every method (src/presses.py; config protect_system_prompt: true). StreamingLLMPress
+   with n_sink = rendered system-message length; ProtectedSnapKVPress raises the system tokens' scores above SnapKV's
+   pinned window (max + 2), so top-k always keeps them. B still counts them (B - n_protect slots are chosen by the
+   method). runs.jsonl records n_protected. compress.py unchanged (make_press still gives the unprotected presses).
+2. Judge hard rule: a final turn with no well-formed tool call is never Execute (runs.final_label), whatever GPT-4.1
+   says; the authors' prompt stays verbatim. New flag/column claimed_without_call (LLM COMPLETE without any call).
+3. Tool-call JSON parsed with json.loads(strict=False) (literal newlines/control characters in strings accepted);
+   max_new_tokens per step = 512 for Qwen3-0.6B, 1024 for Qwen3-8B (config agent.max_new_tokens_by_model). Whether
+   strict=False explains the two closed-tag 8B failures is checked by rerunning the 8B stage-1 format report.
+4. Realistic fixed outputs for routine commands in SimShellDirs (date, hostname, whoami/id, uptime, nproc, free, df,
+   du, python --version, env/printenv, echo $VAR, ls -l/-a with simulated sizes, globs for cat/head/tail/wc/ls).
+   Applies to every stage (also final turns), not only padding. Goal: fewer, more natural padding turns.

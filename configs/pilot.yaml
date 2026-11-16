@@ -15,7 +15,8 @@ paths:
   results_root: results   # per-model subdir appended: results/<model_tag>/
 agent:
   max_tool_steps_per_turn: 5
-  max_new_tokens: 512
+  max_new_tokens: 512          # per step; overridden per model below
+  max_new_tokens_by_model: {dev: 512, main: 1024}   # 8B wrote file-writing calls longer than 512 tokens (M4)
   tool_output_cap_chars: 2000
 lengths:
   short: 0
@@ -24,6 +25,8 @@ lengths:
 # prefix_len <= B nothing is compressed (triggered=False); otherwise presses use ratio = 1 - B/prefix_len and
 # truncate_messages keeps the prefix <= B. Superseded design (fixed ratios 0.5/0.75): see NOTES.md, M4 redesign.
 budgets: [4096, 2048]
+# Every method keeps the rendered system message (tool schema, instructions, preamble); see src/presses.py.
+protect_system_prompt: true
 methods: [snapkv, streaming_llm, truncate_messages]
 conditions_by_length:
   short: [full]               # padding control for Q2a; compression would not trigger on short histories
