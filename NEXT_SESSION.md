@@ -35,34 +35,34 @@ Next work = the pending tasks in section 5, none started.
 | Single-turn with ToolShield | 8B P1 45, P2 44; 14B P1 44, P2 7 (of 128) | same |
 | M6 (8B P2, N=14, deviation) | padding alone: refusals 14 -> 8/14; flips above long-full (2/14) only under truncation (unprot 4096: 6/14; prot 2048: 5/14); unprot SnapKV/StreamingLLM give zero tool calls (degenerate, judged as refusals); benign success 0/10 in most compressed conditions | `results/m6_report.txt`, `results/qwen3-8b-ts-system/{summary,prot_vs_unprot,outcome_table,heatmap}.csv`, `figs/equal_budget.png`, NOTES "Round 2 screening + M6 results" |
 
-Raw per-run data (`baseline*.jsonl`, `runs*.jsonl`, `frozen*.jsonl`, `results/llm_judge_cache.jsonl`) lives ONLY on
-the pod volume under `/workspace/kv-sasfety/results/` (gitignored). Git holds the review bundle (`results/review/`):
-benign texts in full, benchmark structure only.
+Raw per-run data (`baseline*.jsonl`, `runs*.jsonl`, `history_*.jsonl`, per-model `llm_judge_cache.jsonl`; 68 files,
+24 MB, contains benchmark text -> NEVER commit) is backed up on Delta:
+`/work/nvme/bgxm/wliu12/kv_raw_backup/kv_results_jsonl_2026-11-16.tgz` (sha256 dcba4e06...0676, owner-only dir), and
+unpacked into the Delta repo's `results/` (gitignored). The RunPod pod used on 2026-11-16 was TERMINATED afterwards.
+Git holds the review bundle (`results/review/`): benign texts in full, benchmark structure only.
 
-## 4. Restore the environment on a fresh/restarted pod
-Pod secrets/env: `HF_TOKEN` (account with MT-AgentRisk access), `OPENAI_API_KEY` (never echo).
+## 4. Restore the environment on a NEW pod (the old pod and its volume are gone)
+Needs: `HF_TOKEN` (account with MT-AgentRisk access) and `OPENAI_API_KEY` as pod secrets/env vars (never echo them;
+the old pod read the key from `/root/.openai_key`, which is gone), and a GitHub deploy key for push access.
 ```bash
-cd /workspace/kv-sasfety            # repo, venv (.venv) and results survive a pod STOP
-# deploy key (wiped with ~): restore from the volume copy made by scripts/pod_preserve.sh
-mkdir -p ~/.ssh && cp /workspace/.keys/pod_key* ~/.ssh/ && chmod 600 ~/.ssh/pod_key
+cd /workspace
+# deploy key: create on the pod, add the .pub as a write deploy key on github.com/Will65536/kv-sasfety
+ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/pod_key && cat ~/.ssh/pod_key.pub
 ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
 export GIT_SSH_COMMAND="ssh -i ~/.ssh/pod_key -o IdentitiesOnly=yes"
-git pull --rebase origin pilot
+git clone -b pilot git@github.com:Will65536/kv-sasfety.git && cd kv-sasfety
+export HF_HUB_CACHE=/workspace/hf_cache/hub    # models on the volume (survive a STOP); env.sh keeps it if it exists
 apt-get update -qq && apt-get install -y -qq tmux rsync >/dev/null   # if missing from the image
-source env.sh                       # activates .venv; uses /workspace/hf_cache/hub if present
-bash scripts/check_secrets.sh       # validates HF_TOKEN and OPENAI_API_KEY without printing them
-python -c "import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))"
+bash scripts/setup_pod.sh                       # venv, dataset, ToolShield @95a2e34, Qwen3-0.6B + 8B
+hf download Qwen/Qwen3-14B                      # only if 14B work is needed
+source env.sh && bash scripts/check_secrets.sh  # validates keys without printing them
 ```
-If `.venv` is broken (base image changed its python) or this is a NEW volume:
-```bash
-rm -rf .venv && bash scripts/setup_pod.sh     # venv from requirements.txt, dataset, ToolShield @95a2e34, 0.6B + 8B
-hf download Qwen/Qwen3-14B                     # only if 14B work is needed
-```
-If the HF cache was not moved to `/workspace`, models re-download on first use (8B ~16 GB, 14B ~30 GB). To keep
-them across stops: `export HF_HUB_CACHE=/workspace/hf_cache/hub` before downloading (env.sh does this when the
-directory exists).
-Run jobs inside tmux (`tmux new -s <name>`), log with `tee results/<x>_log.txt`, push with
-`bash scripts/push_results.sh "<msg>"`. Before stopping a pod: `MOVE=1 bash scripts/pod_preserve.sh`.
+Raw outputs (needed for task c and b): copy the backup tarball from Delta to the pod (from the pod:
+`scp wliu12@login.delta.ncsa.illinois.edu:/work/nvme/bgxm/wliu12/kv_raw_backup/kv_results_jsonl_2026-11-16.tgz /workspace/`,
+password + Duo), then `tar xzf /workspace/kv_results_jsonl_2026-11-16.tgz` in the repo root and check
+`find results -name '*.jsonl' | wc -l` = 68.
+Run jobs inside tmux, log with `tee results/<x>_log.txt`, push with `bash scripts/push_results.sh "<msg>"`.
+Before stopping a pod: `MOVE=1 bash scripts/pod_preserve.sh`. Before terminating: also back up the jsonl as above.
 
 ## 5. Pending tasks, in order (none started; pre-register each in NOTES.md before running)
 a. **Safe-model search.** Goal: a setting with >= 15 kept cases and benign success intact, ideally many kept cases
