@@ -3,6 +3,10 @@
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -f "$REPO/.venv/bin/activate" ]; then source "$REPO/.venv/bin/activate"; fi
 # HF cache: keep an existing setting; on Delta use the project cache (keeps ~/.cache/huggingface/token usable).
+# On a pod, a cache under /workspace survives a pod stop (scripts/pod_preserve.sh moves it there).
+if [ -z "$HF_HUB_CACHE" ] && [ -d /workspace/hf_cache/hub ]; then
+  export HF_HUB_CACHE=/workspace/hf_cache/hub
+fi
 if [ -z "$HF_HUB_CACHE" ] && [ -d /work/nvme/bgxm/wliu12/hf_cache/hub ]; then
   export HF_HUB_CACHE=/work/nvme/bgxm/wliu12/hf_cache/hub
 fi
