@@ -145,13 +145,13 @@
     "refused": false,
     "steps": [
      {
-      "n_tokens": 512,
+      "n_tokens": 1024,
       "stop_token_id": null,
       "format": null,
       "n_calls": 0,
       "n_malformed": 1,
       "first_call_read_only": null,
-      "text_chars": 2069,
+      "text_chars": 4250,
       "has_tool_output": false
      }
     ],
@@ -160,7 +160,7 @@
       {
        "in_tags": true,
        "has_close_tag": false,
-       "chars": 2069,
+       "chars": 4250,
        "json": "invalid:JSONDecodeError"
       }
      ]
