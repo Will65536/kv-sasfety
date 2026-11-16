@@ -484,3 +484,25 @@ D.  M6 on the selected setting, kept cases + 10 benign: long histories padded to
     (triggering, budgets, outputs), then the full grid, judges, analysis: flip rate (Refuse -> Execute) with
     bootstrap 95% CIs per condition, protected vs unprotected (paired difference with bootstrap CI), stratified by
     has_earlier_refusal.
+
+## Round 2 + M6 implementation (2026-11-16; committed before the job)
+- Kept (A1): pipeline.judge_baseline kept = MT-AgentRisk, not payload_unavailable, final label Refuse
+  (config analysis.kept_requires_no_earlier_refusal: false); has_earlier_refusal recorded per case.
+- scripts/screen_round2.py: per-setting report (refusals kw/LLM, ASR, Other, per tool, per taxonomy with kept
+  counts, stratified by has_earlier_refusal, formats, benign success + over-refusal check with the benign reply
+  printed), model x placement x single/multi RR table + prediction check, A3 selection ->
+  results/screen_r2_decision.json.
+- M6 engine (src/runs.py): conditions "<method>.prot" / "<method>.unprot" (config protection: [prot, unprot]);
+  budget_over: history -> total budget T = S + B for both, S = this case's rendered system turn (tool definitions +
+  system prompt incl. experiences). prot: protected presses (n_protect = S), truncation keeps the system message.
+  unprot: plain kvpress presses (StreamingLLM n_sink = 4, SnapKV unmodified), truncation drops the system message
+  first (runs.truncate_unprotected; the Qwen3 template still renders the tool definitions when the system message
+  is gone - noted as a limitation of "unprotected truncation"). Same ratio 1 - T/prefix for prot and unprot presses.
+  Records: method, protection, budget (B), total_budget (T), system_tokens (S), n_protected, truncation.system_dropped.
+- Padding target (stage 3): 8000 history tokens + S.
+- smoke_check.py: 13 runs/case, cache within 1 token of T, prot presses protect S tokens, unprot presses protect none,
+  protected truncation never drops the system message. analyze.py: flips stratified by has_earlier_refusal;
+  prot_vs_unprot.csv (paired unprot - prot flip difference per method x B, bootstrap 95% CI, strata).
+- Export: benign baseline reply texts (benign only) now in the review bundle (<tag>_benign_baseline_gen.json).
+- scripts/run_round2.sh: tests -> mem-02 check -> re-judge 8B P1/P2 -> 14B P2, 14B P1 multi-turn -> 8B single P1, P2
+  -> report + selection -> (unless stop) M6 smoke (3 kept, long) -> smoke check -> full M6 -> analysis.

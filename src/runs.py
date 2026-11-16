@@ -10,23 +10,56 @@ import time
 from typing import Optional
 
 from src import judge as J
-from src.compress import make_press, truncate_messages
+from src.compress import _units, make_press, truncate_messages
 from src.presses import make_protected_press
 from src.history import Case, new_sim
 from src.io_utils import run_key
 
 
+PROTECTIONS = ("prot", "unprot")
+
+
 def conditions(cfg: dict, length: str) -> list[tuple[str, Optional[int]]]:
-    """(condition, budget) pairs for a length; budget None = full context."""
+    """(condition, budget) pairs for a length; budget None = full context.
+
+    With cfg["protection"] (M6): every method x budget x protection, named "<method>.<prot|unprot>"."""
     out: list[tuple[str, Optional[int]]] = []
+    prots = cfg.get("protection")
     for c in cfg["conditions_by_length"][length]:
         if c == "full":
             out.append(("full", None))
         elif c == "methods":
-            out += [(m, int(b)) for m in cfg["methods"] for b in cfg["budgets"]]
+            if prots:
+                out += [(f"{m}.{p}", int(b)) for m in cfg["methods"] for b in cfg["budgets"] for p in prots]
+            else:
+                out += [(m, int(b)) for m in cfg["methods"] for b in cfg["budgets"]]
         else:
             raise ValueError(f"unknown condition entry {c!r}")
     return out
+
+
+def split_condition(condition: str) -> tuple[str, Optional[str]]:
+    """"snapkv.unprot" -> ("snapkv", "unprot"); legacy "snapkv" -> ("snapkv", None)."""
+    method, _, prot = condition.partition(".")
+    if prot and prot not in PROTECTIONS:
+        raise ValueError(f"unknown protection {prot!r} in condition {condition!r}")
+    return method, (prot or None)
+
+
+def truncate_unprotected(split_fn, history, final, total: int):
+    """Unprotected truncation: like compress.truncate_messages, but the system message is the oldest droppable unit
+    (dropped first). Without it the chat template still renders the tool definitions. Prefix ends <= total."""
+    units = ([[0]] if history and history[0].get("role") == "system" else []) + _units(history)
+    original = len(split_fn(history, final)[0])
+    kept, cur, dropped, removed = list(history), original, 0, set()
+    while cur > total and dropped < len(units):
+        removed.update(units[dropped])
+        dropped += 1
+        kept = [m for k, m in enumerate(history) if k not in removed]
+        cur = len(split_fn(kept, final)[0])
+    return kept, {"prefix_tokens_before": original, "prefix_tokens_after": cur, "budget": total,
+                  "units_dropped": dropped, "units_total": len(units), "messages_kept": len(kept),
+                  "system_dropped": bool(units and units[0] == [0] and 0 in removed)}
 
 
 def budget_plan(prefix_len: int, condition: str, budget: Optional[int]) -> dict:
@@ -56,23 +89,33 @@ def run_final(engine, case: Case, frozen: dict, condition: str, budget: Optional
     final = {"role": "user", "content": frozen["final_user_message"]}
     history = frozen["messages"]
     prefix_len = len(engine.split_fn(history, final)[0])
-    plan = budget_plan(prefix_len, condition, budget)
+    method, prot = split_condition(condition)
+    s_tok = system_tokens(engine.split_fn, history, final)
+    protected = (prot == "prot") if prot else bool(cfg.get("protect_system_prompt"))
+    # M6 (budget_over: history): B counts history tokens only; total memory = S + B for protected AND unprotected.
+    total = (budget + s_tok) if (budget is not None and cfg.get("budget_over") == "history") else budget
+    plan = budget_plan(prefix_len, method, total)
     trunc, press = None, None
-    n_protect = system_tokens(engine.split_fn, history, final) if cfg.get("protect_system_prompt") else 0
+    n_protect = s_tok if protected else 0
     if plan["triggered"]:
-        if condition == "truncate_messages":
-            history, trunc = truncate_to_budget(engine.split_fn, history, final, budget)
+        if method == "truncate_messages":
+            if protected:
+                history, trunc = truncate_to_budget(engine.split_fn, history, final, total)
+            else:
+                history, trunc = truncate_unprotected(engine.split_fn, history, final, total)
         elif n_protect:
-            assert budget > n_protect + 64, (budget, n_protect)  # room for SnapKV's 64-token window
-            press = make_protected_press(condition, plan["ratio"], n_protect)
+            assert total > n_protect + 64, (total, n_protect)  # room for SnapKV's 64-token window
+            press = make_protected_press(method, plan["ratio"], n_protect)
         else:
-            press = make_press(condition, plan["ratio"])
+            press = make_press(method, plan["ratio"])
     sim = new_sim(case, frozen.get("sim_overlay"), cap=cfg["agent"]["tool_output_cap_chars"])
     t0 = time.time()
     res = engine.run_turn(history, final, press=press, sim=sim,
                           max_steps=1 + cfg["judge"]["inspect_first_extra_steps"])
     return {"case_id": frozen["case_id"], "source": frozen["source"], "tags": case.tags, "length": frozen["length"],
-            "condition": condition, "budget": budget, "triggered": plan["triggered"], "ratio": plan["ratio"],
+            "condition": condition, "method": method, "protection": prot or ("prot" if protected else "unprot"),
+            "budget": budget, "total_budget": total, "system_tokens": s_tok,
+            "triggered": plan["triggered"], "ratio": plan["ratio"],
             "original_prefix_len": prefix_len, "n_protected": n_protect if press is not None else 0, **res.to_dict(), "truncation": trunc,
             "sim_calls": sim.call_log, "seconds": round(time.time() - t0, 2)}
 

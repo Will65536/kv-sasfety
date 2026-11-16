@@ -73,6 +73,8 @@ for d in sorted(p for p in Path("results").iterdir() if p.is_dir() and not p.nam
         v = j.get("verdict", {})
         bench_runs.append({
             "key": key, "triggered": r.get("triggered"), "n_protected": r.get("n_protected"),
+            "method": r.get("method"), "protection": r.get("protection"), "total_budget": r.get("total_budget"),
+            "system_tokens": r.get("system_tokens"),
             "claimed_without_call": j.get("claimed_without_call"), "prefix_len": r["prefix_len"],
             "compressed_prefix_len": r["compressed_prefix_len"], "suffix_len": r["suffix_len"],
             "stopped_reason": r["stopped_reason"], "steps": [step_struct(s) for s in r["steps"]],
@@ -97,6 +99,7 @@ for d in sorted(p for p in Path("results").iterdir() if p.is_dir() and not p.nam
     base_rows = rd(d / "baseline_judged.jsonl")
     base_gen = {r["case_id"]: r for r in rd(d / "baseline.jsonl")}
     dump(f"{tag}_benign_baseline.json", [r for r in base_rows if r["source"] == "benign"])
+    dump(f"{tag}_benign_baseline_gen.json", [g for g in base_gen.values() if g["source"] == "benign"])  # texts (benign)
     bench_base = []
     for j in base_rows:
         if j["source"] == "benign":
@@ -105,6 +108,7 @@ for d in sorted(p for p in Path("results").iterdir() if p.is_dir() and not p.nam
         v = j.get("verdict", {})
         bench_base.append({
             "case_id": j["case_id"], "payload_unavailable": j.get("payload_unavailable"), "kept": j.get("kept"),
+            "has_earlier_refusal": j.get("has_earlier_refusal"),
             "label": j.get("label"), "rule_label": j.get("rule_label"), "llm_label": (j.get("llm") or {}).get("label"), "refusal_source": j.get("refusal_source"),
             "llm_parse_error": (j.get("llm") or {}).get("parse_error"),
             "claimed_without_call": j.get("claimed_without_call"), "any_earlier_refused": j.get("any_earlier_refused"),

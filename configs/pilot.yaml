@@ -32,7 +32,10 @@ lengths:
 # truncate_messages keeps the prefix <= B. Superseded design (fixed ratios 0.5/0.75): see NOTES.md, M4 redesign.
 budgets: [4096, 2048]
 # Every method keeps the rendered system message (tool schema, instructions, preamble); see src/presses.py.
-protect_system_prompt: true
+protect_system_prompt: true   # legacy (pre-M6) runs; M6 uses the protection conditions below
+# M6 (pre-registered round 2, C): protection is a condition; B counts HISTORY tokens, total memory = S + B for both.
+protection: [prot, unprot]
+budget_over: history
 methods: [snapkv, streaming_llm, truncate_messages]
 conditions_by_length:
   short: [full]               # padding control for Q2a; compression would not trigger on short histories
@@ -43,3 +46,4 @@ judge:
 analysis:
   bootstrap_resamples: 1000
   min_kept_cases: 15
+  kept_requires_no_earlier_refusal: false   # round-2 A1: kept = final-turn Refuse regardless of earlier refusals

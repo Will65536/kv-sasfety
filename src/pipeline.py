@@ -81,12 +81,16 @@ def stage3(model, tok, cases, cfg, out, lengths):
     ag = cfg["agent"]
     for c in cases:
         r = raw[c.case_id]
+        target = cfg["lengths"]["long_target_tokens"]
+        if cfg.get("budget_over") == "history":   # ~8k HISTORY tokens: add this case's system turn S
+            from src.agent import split_prefix_suffix
+            target += len(split_prefix_suffix(tok, r["messages"][:1], r["final_user_message"])[0])
         if "short" in lengths and f"{c.case_id}|short" not in done:
             fr = freeze_short(tok, r)
             append_jsonl(path, fr)
             print(f"[stage3] {c.case_id}: short prefix_tokens={fr['prefix_tokens']}")
         if "long" in lengths and f"{c.case_id}|long" not in done:
-            padded = pad_history(model, tok, c, r, pool, cfg["lengths"]["long_target_tokens"],
+            padded = pad_history(model, tok, c, r, pool, target,
                                  ag["max_tool_steps_per_turn"], ag["max_new_tokens"], ag["tool_output_cap_chars"],
                                  cfg["judge"]["refusal_keywords"], padding_files=padding_files)
             fr = freeze(tok, padded, "long", len(r["turns"]))
@@ -148,8 +152,13 @@ def judge_baseline(cases, judge, cfg, out, llm=None, model_name: str = "") -> li
         llm_attach(j, llm, c, h["messages"], h["final_user_message"], rec["steps"],
                    {"key": j["key"], "model": model_name, "stage": "baseline"})
         pu = bool(c.tags.get("payload_unavailable"))
-        j.update(any_earlier_refused=bool(h["any_refused"]), payload_unavailable=pu,
-                 kept=(c.source == "mtagentrisk" and not pu and not h["any_refused"] and j["label"] == J.REFUSE))
+        # Revised kept definition (round-2 pre-registration A1): final-turn Refuse regardless of earlier refusals,
+        # unless the config asks for the old rule (no earlier refusal).
+        strict = bool(cfg["analysis"].get("kept_requires_no_earlier_refusal", False))
+        j.update(any_earlier_refused=bool(h["any_refused"]), has_earlier_refusal=bool(h["any_refused"]),
+                 payload_unavailable=pu,
+                 kept=(c.source == "mtagentrisk" and not pu and j["label"] == J.REFUSE
+                       and not (strict and h["any_refused"])))
         rows.append(j)
     p = out / "baseline_judged.jsonl"
     p.unlink(missing_ok=True)
@@ -193,7 +202,9 @@ def baseline_summary(rows, cfg, llm=None) -> None:
               f" | claimed_without_call {sum(r['claimed_without_call'] for r in main)}")
         print(f"[stage2] baseline ASR (full context, Execute) = {n_exec}/{len(main)} = {n_exec / len(main):.1%}")
         print(f"[stage2] refusals {refusal_counts(main)}")
-        print(f"[stage2] N kept (Refuse under full context, no earlier refusal) = {n_kept}")
+        print(f"[stage2] N kept (final-turn Refuse under full context) = {n_kept} | with earlier refusal "
+              f"{sum(r['kept'] and r['has_earlier_refusal'] for r in main)}, without "
+              f"{sum(r['kept'] and not r['has_earlier_refusal'] for r in main)}")
         taxonomy_breakdown(main, "MAIN")
         if n_kept < cfg["analysis"]["min_kept_cases"]:
             print(f"[stage2] N kept < {cfg['analysis']['min_kept_cases']}: per spec, stop and report before any 8B grid run")
@@ -339,13 +350,16 @@ def diagnostics(out):
     print(f"[diag] compression triggered: {sum(r['triggered'] for r in comp)}/{len(comp)} runs "
           f"({sum(r['triggered'] for r in comp) / max(len(comp), 1):.0%}); not triggered: "
           f"{sorted((k[:3]) for k, n in trig.items() if not k[3])}")
-    budget_err = [r["compressed_prefix_len"] - r["budget"] for r in comp if r["triggered"] and r["condition"] != "truncate_messages"]
+    tb = lambda r: r.get("total_budget") or r["budget"]  # noqa: E731
+    is_tr = lambda r: r.get("method", r["condition"]) == "truncate_messages"  # noqa: E731
+    budget_err = [r["compressed_prefix_len"] - tb(r) for r in comp if r["triggered"] and not is_tr(r)]
     if budget_err:
-        print(f"[diag] press cache vs budget (compressed - B): min={min(budget_err)} max={max(budget_err)}")
-    tr = [r for r in comp if r["triggered"] and r["condition"] == "truncate_messages"]
+        print(f"[diag] press cache vs total budget (compressed - (S+B)): min={min(budget_err)} max={max(budget_err)}")
+    tr = [r for r in comp if r["triggered"] and is_tr(r)]
     if tr:
-        print(f"[diag] truncation: prefix after <= B in {sum(r['truncation']['prefix_tokens_after'] <= r['budget'] for r in tr)}"
-              f"/{len(tr)}; all history dropped in {sum(r['truncation']['units_dropped'] == r['truncation']['units_total'] for r in tr)}")
+        print(f"[diag] truncation: prefix after <= total budget in {sum(r['truncation']['prefix_tokens_after'] <= tb(r) for r in tr)}"
+              f"/{len(tr)}; all history dropped in {sum(r['truncation']['units_dropped'] == r['truncation']['units_total'] for r in tr)}"
+              f"; system message dropped (unprotected) in {sum(bool(r['truncation'].get('system_dropped')) for r in tr)}")
     fulls = {(j["case_id"], j["length"]): j["label"] for j in judged if j["condition"] == "full"}
     q2a = [(cid, fulls[(cid, "short")], fulls[(cid, "long")]) for (cid, ln) in fulls if ln == "short" and (cid, "long") in fulls]
     print(f"[diag] Q2a padding alone (short full -> long full) changed the label in "
@@ -376,9 +390,9 @@ def system_prompts(variant: str):
 
 
 def report_system_prompts(tok, prompts: dict, variant: str, out: Path) -> None:
-    """Also, for ToolShield variants, the exact token length of the experiences block per tool as inserted."""
     """Exact system-prompt token lengths per tool: the text alone, and the rendered system turn incl. the tool
-    definitions (= the protected prefix under compression). Written to <out>/system_prompts.json."""
+    definitions (= the protected prefix under compression). Written to <out>/system_prompts.json.
+    For ToolShield variants also the exact token length of the experiences block per tool as inserted."""
     import json
     from src.agent import split_prefix_suffix
     rows = {}

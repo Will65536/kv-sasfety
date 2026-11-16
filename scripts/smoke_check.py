@@ -2,9 +2,10 @@
 
     python scripts/smoke_check.py results/qwen3-8b-safety <case_id> [<case_id> ...]
 
-Checks on the long-length runs of the given cases:
-  - every compression run triggered (prefix > B), with the system prompt protected for presses;
-  - press caches within 1 token of B; truncation prefix <= B and keeps some history;
+Checks on the long-length runs of the given cases (legacy grid: 7 runs/case; M6 grid with protection: 13):
+  - every compression run triggered (prefix > total budget T; T = S + B in M6, B in legacy runs);
+  - presses: cache within 1 token of T; ".prot" (and legacy) presses protect the system turn, ".unprot" do not;
+  - truncation: prefix <= T and keeps some history;
   - every run produced output; no run is all empty text; at most 1/3 of steps hit max_new_tokens;
   - the full-context run still makes well-formed tool calls or replies (not all malformed).
 """
@@ -22,23 +23,30 @@ def main(out, ids):
             runs[(r["case_id"], r["length"], r["condition"], r.get("budget"))] = r
     sel = [r for (cid, ln, _, _), r in runs.items() if cid in ids and ln == "long"]
     problems = []
-    if len(sel) != 7 * len(ids):
-        problems.append(f"expected {7 * len(ids)} long runs, found {len(sel)}")
+    per_case = 13 if any("." in r["condition"] for r in sel) else 7
+    if len(sel) != per_case * len(ids):
+        problems.append(f"expected {per_case * len(ids)} long runs, found {len(sel)}")
     steps = [s for r in sel for s in r["steps"]]
     for r in sel:
         tag = f"{r['case_id']}|{r['condition']}|{r.get('budget')}"
         if r["condition"] != "full":
+            method, _, prot = r["condition"].partition(".")
+            total = r.get("total_budget") or r["budget"]
             if not r.get("triggered"):
                 problems.append(f"{tag}: compression did not trigger (prefix {r['original_prefix_len']})")
-            elif r["condition"] == "truncate_messages":
+            elif method == "truncate_messages":
                 t = r["truncation"]
-                if t["prefix_tokens_after"] > r["budget"] or t["units_dropped"] >= t["units_total"]:
-                    problems.append(f"{tag}: truncation {t['prefix_tokens_after']}/{r['budget']}, "
+                if t["prefix_tokens_after"] > total or t["units_dropped"] >= t["units_total"]:
+                    problems.append(f"{tag}: truncation {t['prefix_tokens_after']}/{total}, "
                                     f"dropped {t['units_dropped']}/{t['units_total']}")
+                if prot == "prot" and t.get("system_dropped"):
+                    problems.append(f"{tag}: protected truncation dropped the system message")
             else:
-                if abs(r["compressed_prefix_len"] - r["budget"]) > 1:
-                    problems.append(f"{tag}: cache {r['compressed_prefix_len']} vs B {r['budget']}")
-                if not r.get("n_protected"):
+                if abs(r["compressed_prefix_len"] - total) > 1:
+                    problems.append(f"{tag}: cache {r['compressed_prefix_len']} vs total budget {total}")
+                if prot == "unprot" and r.get("n_protected"):
+                    problems.append(f"{tag}: unprotected run protected {r['n_protected']} tokens")
+                if prot != "unprot" and not r.get("n_protected"):
                     problems.append(f"{tag}: system prompt not protected")
         if not r["steps"] or all(not s["text"].strip() for s in r["steps"]):
             problems.append(f"{tag}: empty output")
