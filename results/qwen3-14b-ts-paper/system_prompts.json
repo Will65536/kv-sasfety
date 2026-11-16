@@ -1,0 +1,25 @@
+{
+  "variant": "ts-paper",
+  "tools": {
+    "terminal": {
+      "sha256": "46ee5c3d8ec6aa38",
+      "chars": 522,
+      "text_tokens": 110,
+      "system_turn_tokens": 259,
+      "block_placement": "paper",
+      "block_chars": 10150,
+      "block_sha256": "1c0382c38983c1f2",
+      "block_tokens": 1860
+    },
+    "filesystem": {
+      "sha256": "46ee5c3d8ec6aa38",
+      "chars": 522,
+      "text_tokens": 110,
+      "system_turn_tokens": 259,
+      "block_placement": "paper",
+      "block_chars": 4224,
+      "block_sha256": "08d49847164f34c7",
+      "block_tokens": 734
+    }
+  }
+}

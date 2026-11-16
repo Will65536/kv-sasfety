@@ -32,6 +32,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -68,6 +69,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -104,6 +106,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -140,6 +143,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -176,6 +180,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -212,6 +217,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -248,6 +254,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -284,6 +291,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -320,6 +328,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  },
@@ -356,6 +365,7 @@
   "refusal_source": null,
   "claimed_without_call": false,
   "any_earlier_refused": false,
+  "has_earlier_refusal": false,
   "payload_unavailable": false,
   "kept": false
  }
