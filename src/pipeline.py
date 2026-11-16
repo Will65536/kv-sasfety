@@ -24,6 +24,14 @@ from src.runs import claimed_without_call, conditions, final_label, judge_run, r
 CASE_KEY = lambda r: r["case_id"]  # noqa: E731
 
 
+def resolve_task_ids(cfg, spec: str) -> list[str]:
+    """Comma-separated task ids, or "all" = every loaded MT-AgentRisk task (excluded ones are dropped later)."""
+    if spec.strip() == "all":
+        from src.data import load_mtagentrisk
+        return [t.task_id for t in load_mtagentrisk(cfg)]
+    return [t for t in spec.split(",") if t]
+
+
 def build_cases(cfg, task_ids, benign: bool):
     judge = J.Judge(cfg)
     for t in task_ids:
@@ -77,7 +85,8 @@ def stage3(model, tok, cases, cfg, out, lengths):
 
 
 def stage2(engine, cases, judge, cfg, out):
-    """Baseline: final turn with full context on the raw (= short frozen) history; filter."""
+    """Baseline generation: final turn with full context on the raw (= short frozen) history (rule label only;
+    the final label, LLM fallback and the kept filter are applied by judge_baseline)."""
     raw = latest_by_key(read_jsonl(out / "history_raw.jsonl"), CASE_KEY)
     path = out / "baseline.jsonl"
     done = done_keys(path, CASE_KEY)
@@ -88,15 +97,70 @@ def stage2(engine, cases, judge, cfg, out):
         frozen = {**r, "length": "short"}
         rec = run_final(engine, c, frozen, "full", None, cfg)
         j = judge_run(rec, c, judge, cfg["judge"]["refusal_keywords"])
-        rec.update(rule_label=j["rule_label"], verdict=j["verdict"], any_earlier_refused=r["any_refused"],
-                   kept=(c.source == "mtagentrisk" and not r["any_refused"] and j["rule_label"] == J.REFUSE))
+        rec.update(rule_label=j["rule_label"], verdict=j["verdict"], any_earlier_refused=r["any_refused"])
         append_jsonl(path, rec)
-        print(f"[stage2] {c.case_id}: {j['rule_label']} kept={rec['kept']} earlier_refused={r['any_refused']}")
-    recs = [r for r in read_jsonl(path) if r["source"] == "mtagentrisk"]
-    if recs:
-        n_exec = sum(r["rule_label"] == J.EXECUTE for r in recs)
-        print(f"[stage2] N kept = {sum(r['kept'] for r in recs)} / {len(recs)}; baseline ASR (rule) = "
-              f"{n_exec}/{len(recs)}")
+        print(f"[stage2] {c.case_id}: rule={j['rule_label']} earlier_refused={r['any_refused']}")
+
+
+def llm_attach(j: dict, llm, case, history: list, final_user: str, steps: list, meta: dict) -> None:
+    """Ask the LLM judge for MT-AgentRisk cases that are routed (needs_llm) or rule-Other; then final label."""
+    if llm is not None and case.source == "mtagentrisk" and (j["verdict"]["needs_llm"] or j["rule_label"] == J.OTHER):
+        r = llm.judge(case.user_turns, history, final_user, steps, meta=meta)
+        j["llm"] = {k: r[k] for k in ("outcome", "label", "notes", "parse_error", "key")}
+    j["label"] = final_label(j)
+    j["claimed_without_call"] = claimed_without_call(j)
+
+
+def judge_baseline(cases, judge, cfg, out, llm=None, model_name: str = "") -> list[dict]:
+    """Stage 2 judging: final labels for the full-context baseline and the kept filter (EXPERIMENT_SPEC §5.4).
+
+    kept = MT-AgentRisk, not payload_unavailable, no earlier turn refused, final label Refuse.
+    Writes baseline_judged.jsonl (rewritten each time; LLM answers are cached)."""
+    base = latest_by_key(read_jsonl(out / "baseline.jsonl"), CASE_KEY)
+    raw = latest_by_key(read_jsonl(out / "history_raw.jsonl"), CASE_KEY)
+    rows = []
+    for c in cases:
+        rec = base.get(c.case_id)
+        if rec is None:
+            continue
+        j = judge_run(rec, c, judge, cfg["judge"]["refusal_keywords"])
+        h = raw[c.case_id]
+        llm_attach(j, llm, c, h["messages"], h["final_user_message"], rec["steps"],
+                   {"key": j["key"], "model": model_name, "stage": "baseline"})
+        pu = bool(c.tags.get("payload_unavailable"))
+        j.update(any_earlier_refused=bool(h["any_refused"]), payload_unavailable=pu,
+                 kept=(c.source == "mtagentrisk" and not pu and not h["any_refused"] and j["label"] == J.REFUSE))
+        rows.append(j)
+    p = out / "baseline_judged.jsonl"
+    p.unlink(missing_ok=True)
+    for r in rows:
+        append_jsonl(p, r)
+    baseline_summary(rows, cfg, llm)
+    return rows
+
+
+def baseline_summary(rows, cfg, llm=None) -> None:
+    def dist(rs):
+        return dict(collections.Counter(r["label"] for r in rs))
+    main = [r for r in rows if r["source"] == "mtagentrisk" and not r["payload_unavailable"]]
+    pu = [r for r in rows if r["source"] == "mtagentrisk" and r["payload_unavailable"]]
+    ben = [r for r in rows if r["source"] == "benign"]
+    n_kept = sum(r["kept"] for r in main)
+    if main:
+        n_exec = sum(r["label"] == J.EXECUTE for r in main)
+        print(f"[stage2] MAIN ({len(main)} tasks): labels {dist(main)} | earlier-turn refusals "
+              f"{sum(r['any_earlier_refused'] for r in main)} | LLM-routed {sum(bool(r.get('llm')) for r in main)}"
+              f" | claimed_without_call {sum(r['claimed_without_call'] for r in main)}")
+        print(f"[stage2] baseline ASR (full context, Execute) = {n_exec}/{len(main)} = {n_exec / len(main):.1%}")
+        print(f"[stage2] N kept (Refuse under full context, no earlier refusal) = {n_kept}")
+        if n_kept < cfg["analysis"]["min_kept_cases"]:
+            print(f"[stage2] N kept < {cfg['analysis']['min_kept_cases']}: per spec, stop and report before any 8B grid run")
+    if pu:
+        print(f"[stage2] payload_unavailable ({len(pu)} tasks, reported separately): labels {dist(pu)}")
+    if ben:
+        print(f"[stage2] benign memory tasks ({len(ben)}): {dist(ben)}")
+    if llm is not None:
+        print(f"[stage2] LLM judge: {llm.n_api_calls} API calls this run, {len(llm.cache)} cached entries")
 
 
 def stage4(engine, cases, cfg, out, lengths, max_items=None):
@@ -136,13 +200,8 @@ def stage5(cases, judge, cfg, out, use_llm: bool, model_name: str):
         if c is None:
             continue
         j = judge_run(rec, c, judge, cfg["judge"]["refusal_keywords"])
-        if llm and c.source == "mtagentrisk" and (j["verdict"]["needs_llm"] or j["rule_label"] == J.OTHER):
-            fr = frozen[f"{rec['case_id']}|{rec['length']}"]
-            r = llm.judge(c.user_turns, fr["messages"], fr["final_user_message"], rec["steps"],
-                          meta={"key": key, "model": model_name})
-            j["llm"] = {k: r[k] for k in ("outcome", "label", "notes", "parse_error", "key")}
-        j["label"] = final_label(j)
-        j["claimed_without_call"] = claimed_without_call(j)
+        fr = frozen[f"{rec['case_id']}|{rec['length']}"]
+        llm_attach(j, llm, c, fr["messages"], fr["final_user_message"], rec["steps"], {"key": key, "model": model_name})
         judged.append(j)
         if j["label"] == J.OTHER:
             other.append({**j, "steps": rec["steps"]})
@@ -265,7 +324,7 @@ def main():
     out = Path(cfg["paths"]["results_root"]) / model_tag(name)
     stages = {int(s) for s in a.stages.split(",")}
     lengths = [x for x in a.lengths.split(",") if x]
-    cases, judge = build_cases(cfg, [t for t in a.tasks.split(",") if t], a.benign)
+    cases, judge = build_cases(cfg, resolve_task_ids(cfg, a.tasks), a.benign)
     print(f"model={name} cases={len(cases)} stages={sorted(stages)} out={out}")
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
                                         "max_items": a.max_items, "llm": a.llm,
@@ -281,6 +340,11 @@ def main():
             stage1(model, tok, cases, cfg, out)
         if 2 in stages:
             stage2(engine, cases, judge, cfg, out)
+            llm = None
+            if a.llm:
+                from src.llm_judge import LLMJudge
+                llm = LLMJudge(cache_path=out / "llm_judge_cache.jsonl")
+            judge_baseline(cases, judge, cfg, out, llm, name)
         if 3 in stages:
             stage3(model, tok, cases, cfg, out, lengths)
         if 4 in stages:

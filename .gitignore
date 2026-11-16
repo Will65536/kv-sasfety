@@ -7,3 +7,4 @@ results/**/slurm-*.out
 data/ext/
 results/_old_m4/
 results/.m4b_started
+results/.m5_started

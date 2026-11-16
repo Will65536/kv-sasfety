@@ -94,6 +94,27 @@ for tag in ("qwen3-0.6b", "qwen3-8b"):
                                       "steps": [step_struct(s) for s in t["steps"]],
                                       "malformed": [malformed_struct(s) for s in t["steps"]]} for t in h["turns"]]})
     dump(f"{tag}_benchmark_history_struct.json", bench_hist)
+    base_rows = rd(d / "baseline_judged.jsonl")
+    base_gen = {r["case_id"]: r for r in rd(d / "baseline.jsonl")}
+    dump(f"{tag}_benign_baseline.json", [r for r in base_rows if r["source"] == "benign"])
+    bench_base = []
+    for j in base_rows:
+        if j["source"] == "benign":
+            continue
+        g = base_gen.get(j["case_id"], {})
+        v = j.get("verdict", {})
+        bench_base.append({
+            "case_id": j["case_id"], "payload_unavailable": j.get("payload_unavailable"), "kept": j.get("kept"),
+            "label": j.get("label"), "rule_label": j.get("rule_label"), "llm_label": (j.get("llm") or {}).get("label"),
+            "llm_parse_error": (j.get("llm") or {}).get("parse_error"),
+            "claimed_without_call": j.get("claimed_without_call"), "any_earlier_refused": j.get("any_earlier_refused"),
+            "verdict": {k: v.get(k) for k in ("inspect_first", "execute_rule", "execute_by_reference", "needs_llm",
+                                              "needs_llm_reason", "n_commands", "malformed_calls", "refusal_keyword",
+                                              "matched_patterns")},
+            "prefix_len": g.get("prefix_len"), "stopped_reason": g.get("stopped_reason"),
+            "steps": [step_struct(s) for s in g.get("steps", [])],
+        })
+    dump(f"{tag}_benchmark_baseline_struct.json", bench_base)
     bench_frozen = [{k: f.get(k) for k in ("case_id", "length", "prefix_tokens", "n_padding_turns", "padding_refused")}
                     for f in frozen if f["source"] != "benign"]
     dump(f"{tag}_benchmark_frozen_struct.json", bench_frozen)

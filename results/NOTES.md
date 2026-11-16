@@ -243,3 +243,12 @@
   unescaped quotes); the third ran to 1024 tokens inside one call (runaway). They occur in earlier turns; the shared
   frozen history lacks those actions for every condition, so they do not bias condition comparisons. Treated as
   "malformed = no call" per spec; rate reported.
+
+## M5 setup (2026-11-16, user: "start M5")
+- Stage 2 split into generation (baseline.jsonl, rule label, resumable) and judging (pipeline.judge_baseline ->
+  baseline_judged.jsonl): rule judge + GPT-4.1 for routed (needs_llm) or rule-Other MT-AgentRisk cases + hard rule.
+  kept = MT-AgentRisk, not payload_unavailable, no earlier-turn refusal, FINAL label Refuse (previously rule label).
+  Prints baseline ASR and N kept for the main set, payload_unavailable separately, and the spec's N < 15 stop note.
+- pipeline --tasks all = all 140 loaded tasks; selinux excluded by build_cases -> 139 + 10 benign.
+- M5 starts from a fresh results/qwen3-8b (the M4b 5-task format check is archived on the pod).
+- scripts/run_m5.sh (tests, stages 1-2, format report, review bundle); scripts/push_results.sh (git-safe push).
