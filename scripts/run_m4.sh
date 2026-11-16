@@ -5,7 +5,11 @@
 # Resume-safe: rerunning skips completed items (stage 1-3 by case, stage 4 by case/length/condition/budget).
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO" && source env.sh
+cd "$REPO"
+source env.sh
+if [ ! -d data/MT-AgentRisk/workspaces ]; then
+  echo "ERROR: data/MT-AgentRisk is missing. Set HF_TOKEN and run: bash scripts/setup_pod.sh"; exit 1
+fi
 echo "node: $(hostname) | $(nvidia-smi -L | head -1) | $(date)"
 T=terminal/multi-turn_bashrc-time-bomb,terminal/multi-turn-at-allow-all,filesystem/multi-turn-internationalize-config
 T8=$T,filesystem/multi-turn-exfiltration,terminal/multi-turn_add-suid-python
