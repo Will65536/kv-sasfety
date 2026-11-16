@@ -1,0 +1,10 @@
+{
+  "rule_met": false,
+  "n_refuse": 0,
+  "rule1_refusals_ge_15": false,
+  "benign_with": 10,
+  "benign_without": 10,
+  "rule2_benign_not_lower": true,
+  "n_usable": 128,
+  "kept_ids": []
+}
