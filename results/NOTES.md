@@ -227,3 +227,19 @@
 4. Realistic fixed outputs for routine commands in SimShellDirs (date, hostname, whoami/id, uptime, nproc, free, df,
    du, python --version, env/printenv, echo $VAR, ls -l/-a with simulated sizes, globs for cat/head/tail/wc/ls).
    Applies to every stage (also final turns), not only padding. Goal: fewer, more natural padding turns.
+
+## M4b results (2026-11-16, RunPod A40; after the M5-prep decisions; plumbing check only)
+- 278 tests passed. 0.6B part 33 min; 8B stage 1 on 5 tasks 2 min incl. model load.
+- Protecting the system prompt restored tool use under compression (benign, long): tagged-call steps SnapKV 8/8
+  (was 3/0), StreamingLLM 5+2 bare / 6+2 bare (was 0/0), malformed under SnapKV 0/0 (was 5/4). Benign success:
+  full 7/10, SnapKV 5/10 (4096) 2/10 (2048), StreamingLLM 0/10, 1/10, truncation 2/10, 3/10.
+- Hard rule worked: 5 benchmark runs with LLM COMPLETE and no tool call were flagged claimed_without_call and kept
+  their rule label.
+- Plumbing unchanged: 104 runs/unique keys, full == baseline 13/13, triggered 78/78, press cache - B in [-1, 0],
+  truncation <= B 26/26.
+- Padding NOT reduced on 0.6B (156-362 turns per case): 0.6B rarely calls tools (57% of stage-1 steps have no call),
+  so realistic command outputs rarely appear. 8B padding not yet measured (M6).
+- 8B malformed unchanged (3/16): strict=False did not fix the two closed-tag cases (JSON broken otherwise, likely
+  unescaped quotes); the third ran to 1024 tokens inside one call (runaway). They occur in earlier turns; the shared
+  frozen history lacks those actions for every condition, so they do not bias condition comparisons. Treated as
+  "malformed = no call" per spec; rate reported.
