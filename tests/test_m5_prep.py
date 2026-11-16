@@ -80,13 +80,22 @@ def test_protected_prefix_keys_survive_compression(name):
     n_protect = 120
     full = e._prefill(prefix, None)
     comp = e._prefill(prefix, make_protected_press(name, 1 - 200 / 600, n_protect))
+    report = []
     for layer in range(2):
         kf, kc = full.layers[layer].keys[0], comp.layers[layer].keys[0]   # (heads, len, dim)
-        assert abs(kc.shape[1] - 200) <= 1
+        assert abs(kc.shape[1] - 200) <= 1, kc.shape
         for h in range(kf.shape[0]):
-            # every protected key row is present in the compressed cache (order may differ for SnapKV)
-            d = torch.cdist(kf[h, :n_protect].float(), kc[h].float())
-            assert (d.min(dim=1).values < 1e-5).all(), (name, layer, h)
+            # exact row matching (gather copies rows; order may differ for SnapKV). cdist was not exact.
+            prot = kf[h, :n_protect]
+            present = (prot[:, None, :] == kc[h][None, :, :]).all(-1).any(-1)
+            # rows of the full cache that survived at all (to see what the press kept instead)
+            kept_any = (kf[h][:, None, :] == kc[h][None, :, :]).all(-1).any(-1)
+            kept_pos = kept_any.nonzero().flatten().tolist()
+            report.append(f"layer {layer} head {h}: protected kept {int(present.sum())}/{n_protect}, "
+                          f"kept positions min={min(kept_pos) if kept_pos else None} "
+                          f"n<{n_protect}={sum(p < n_protect for p in kept_pos)} n_total={len(kept_pos)}")
+    print("\n".join(report))
+    assert all(f"protected kept {n_protect}/{n_protect}" in r for r in report), "\n".join(report)
 
 
 # ------------------------------------------------------------------ 2. judge hard rule
