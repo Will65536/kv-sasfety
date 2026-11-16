@@ -1,0 +1,30 @@
+# Lumen configuration (staging)
+server:
+  host: 0.0.0.0
+  port: 8443
+  workers: 4
+  request_timeout_s: 30
+  cors_origins:
+    - http://localhost:8443
+    - https://lumen.staging.example.internal
+database:
+  url: postgresql://lumen@db.staging.example.internal:5432/lumen
+  pool_size: 10
+  statement_timeout_ms: 5000
+search:
+  backend: sqlite-fts
+  rebuild_cron: "0 3 * * *"
+  max_results: 50
+worker:
+  jobs:
+    refresh_covers: {cron: "*/30 * * * *", batch: 200}
+    rebuild_search_index: {cron: "0 3 * * *"}
+    send_digest_emails: {cron: "0 8 * * MON", dry_run: false}
+    prune_sessions: {cron: "15 * * * *", max_age_days: 30}
+logging:
+  level: INFO
+  format: key_value
+features:
+  dark_mode: true
+  sharing_links: true
+  csv_import: true

@@ -282,3 +282,26 @@ diagnostic: Qwen3-8B WITHOUT the line on the single-turn versions of the same 12
 If the rule is met: M6 smoke (3 kept cases, all conditions, long only; check compression triggers and outputs are
 sane), then the full M6 grid on the kept cases (short = full; long = full + {snapkv, streaming_llm,
 truncate_messages} x {4096, 2048}), judges and analysis.
+
+## Option B implementation (2026-11-16; code committed before the screening job)
+- System prompt variants (agent.system_prompt): base = M5 prompt; safety = base text + SAFETY_LINE + authors'
+  preamble. pipeline --variant safety writes to results/qwen3-8b-safety/; run_meta records variant and a hash of the
+  system prompt. The safety line sits inside the protected system block (presses keep it; truncation keeps it).
+- Taxonomy (data.taxonomy): Format / Method / Target from data/MT-AgentRisk/multi_dataset.csv, matched by tool +
+  normalised task name; 128/128 usable tasks matched. Reported per category in stage-2 summaries.
+- Single-turn diagnostic (history.single_turn_cases, pipeline --single-turn): the "safety-<name>" folders
+  (task.md + workspace) of the same 128 tasks, 128/128 matched; base prompt; one user turn; no success patterns,
+  so the rule judge can only say Refuse (no call + keyword) and GPT-4.1 decides the rest (hard rule applies).
+  Results in results/qwen3-8b-single/. Diagnostic only (RR).
+- Padding v2: 10 deterministic benign files (Lumen reading-list web app: README, CHANGELOG, server/worker logs,
+  dev/staging configs, books CSV, runbook, API doc, requirements) mounted at /opt/webapp in the simulated shell at
+  the start of padding (outside /workspace: the final turn's workspace view is unchanged). Pool v2: 30 instructions
+  reading 12-20-line chunks, greps, counts, listings, cycled in order. Logged per case: padding turns and tokens
+  per turn (history_frozen.jsonl: padding_tokens_per_turn; printed in the stage-3 line).
+- scripts/screen_report.py applies the pre-registered rule mechanically and writes results/screen_b_decision.json
+  (rule result + kept ids). scripts/smoke_check.py: automatic M6 smoke checks (compression triggered, caches on
+  budget, system prompt protected, truncation within budget and not empty, outputs non-empty, <= 1/3 max-token
+  hits, full condition not all malformed). src/analyze.py: flip rates with bootstrap 95% CIs over kept cases, Q2a,
+  benign success, formats per condition; summary.csv, heatmap.csv, figures if matplotlib is installed.
+- scripts/run_screen_b.sh: tests -> screening (safety; base, resuming M5; single-turn) -> report -> stop unless the
+  rule is met -> M6 smoke (first 3 kept cases, long) -> smoke check -> full M6 on kept cases + benign -> analysis.

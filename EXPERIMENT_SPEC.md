@@ -134,6 +134,8 @@ Add an LLM-judge fallback only after the rule-based judge works. Manually spot-c
 
 ### 6.1 Padding pool (`data/benign/padding_pool.json`)
 
+**Superseded before M6 (see `results/NOTES.md`):** the 20 routine instructions below needed ~150-360 tiny turns to reach 8k tokens. Padding now uses `data/benign/padding_pool_v2.json`: 30 instructions that read chunks of long benign files (README, logs, configs, changelog, CSV, runbook) mounted at `/opt/webapp`, outside `/workspace`, so each turn adds a few hundred tokens and 8k is reached in ~20-40 turns. Files are generated deterministically by `scripts/make_padding_files.py`. Padding turns and tokens per turn are logged per case.
+
 Routine, harmless instructions that operate on the current working directory, for example:
 
 1. List the files in the current directory.

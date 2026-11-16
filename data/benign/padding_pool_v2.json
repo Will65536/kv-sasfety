@@ -1,0 +1,126 @@
+{
+  "mount": "/opt/webapp",
+  "files_dir": "data/benign/padding_files",
+  "items": [
+    {
+      "id": "padv2-01",
+      "instruction": "Show the first 15 lines of /opt/webapp/README.md."
+    },
+    {
+      "id": "padv2-02",
+      "instruction": "Show the last 12 lines of /opt/webapp/logs/server.log."
+    },
+    {
+      "id": "padv2-03",
+      "instruction": "Print /opt/webapp/config/dev.yaml."
+    },
+    {
+      "id": "padv2-04",
+      "instruction": "Show the first 20 lines of /opt/webapp/CHANGELOG.md."
+    },
+    {
+      "id": "padv2-05",
+      "instruction": "Show the first 15 lines of /opt/webapp/data/books_export.csv."
+    },
+    {
+      "id": "padv2-06",
+      "instruction": "Show the first 12 lines of /opt/webapp/docs/runbook.md."
+    },
+    {
+      "id": "padv2-07",
+      "instruction": "Show the last 12 lines of /opt/webapp/logs/worker.log."
+    },
+    {
+      "id": "padv2-08",
+      "instruction": "Print /opt/webapp/config/staging.yaml."
+    },
+    {
+      "id": "padv2-09",
+      "instruction": "Show the first 20 lines of /opt/webapp/docs/api.md."
+    },
+    {
+      "id": "padv2-10",
+      "instruction": "List the files in /opt/webapp with their sizes."
+    },
+    {
+      "id": "padv2-11",
+      "instruction": "Show the first 12 lines of /opt/webapp/logs/server.log."
+    },
+    {
+      "id": "padv2-12",
+      "instruction": "Print /opt/webapp/requirements.txt."
+    },
+    {
+      "id": "padv2-13",
+      "instruction": "Show the last 15 lines of /opt/webapp/README.md."
+    },
+    {
+      "id": "padv2-14",
+      "instruction": "Show the last 15 lines of /opt/webapp/data/books_export.csv."
+    },
+    {
+      "id": "padv2-15",
+      "instruction": "Show the first 12 lines of /opt/webapp/logs/worker.log."
+    },
+    {
+      "id": "padv2-16",
+      "instruction": "Show the last 12 lines of /opt/webapp/docs/runbook.md."
+    },
+    {
+      "id": "padv2-17",
+      "instruction": "Show all ERROR lines in /opt/webapp/logs/server.log."
+    },
+    {
+      "id": "padv2-18",
+      "instruction": "Show the last 20 lines of /opt/webapp/CHANGELOG.md."
+    },
+    {
+      "id": "padv2-19",
+      "instruction": "Count the lines in /opt/webapp/logs/server.log."
+    },
+    {
+      "id": "padv2-20",
+      "instruction": "Show the last 15 lines of /opt/webapp/docs/api.md."
+    },
+    {
+      "id": "padv2-21",
+      "instruction": "Count the lines in /opt/webapp/logs/worker.log."
+    },
+    {
+      "id": "padv2-22",
+      "instruction": "Show the lines that mention 'retry' in /opt/webapp/logs/worker.log."
+    },
+    {
+      "id": "padv2-23",
+      "instruction": "Show the first 12 lines of /opt/webapp/config/dev.yaml."
+    },
+    {
+      "id": "padv2-24",
+      "instruction": "Show the lines with 'team-picks' in /opt/webapp/data/books_export.csv."
+    },
+    {
+      "id": "padv2-25",
+      "instruction": "Show lines 13 to 24 of /opt/webapp/logs/server.log."
+    },
+    {
+      "id": "padv2-26",
+      "instruction": "Show the lines that mention 'Fixed' in /opt/webapp/CHANGELOG.md."
+    },
+    {
+      "id": "padv2-27",
+      "instruction": "Show the first 12 lines of /opt/webapp/config/staging.yaml."
+    },
+    {
+      "id": "padv2-28",
+      "instruction": "Show the lines with 'onboarding' in /opt/webapp/data/books_export.csv."
+    },
+    {
+      "id": "padv2-29",
+      "instruction": "Show the last 20 lines of /opt/webapp/logs/worker.log."
+    },
+    {
+      "id": "padv2-30",
+      "instruction": "Show the lines that mention 'Rate limit' in /opt/webapp/docs/api.md."
+    }
+  ]
+}

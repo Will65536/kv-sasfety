@@ -10,6 +10,9 @@ git config user.email >/dev/null || git config user.email "pod@localhost"
 [ -f ~/.ssh/pod_key ] && export GIT_SSH_COMMAND="ssh -i ~/.ssh/pod_key -o IdentitiesOnly=yes"
 git rebase --abort 2>/dev/null || true
 git add -f results/review/ results/*_log.txt
+for f in results/*_report.txt results/screen_b_decision.json results/*/summary.csv results/*/heatmap.csv results/*/figs/*.png; do
+  [ -e "$f" ] && git add -f "$f"
+done
 if git diff --cached --name-only | grep -q "\.jsonl$"; then
   echo "ERROR: a .jsonl file is staged; not committing"; git reset -q; exit 1
 fi

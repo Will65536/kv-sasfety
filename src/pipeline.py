@@ -16,7 +16,8 @@ from pathlib import Path
 from src import judge as J
 from src.data import EXCLUDED_TASKS, load_config
 from src.data import load_json
-from src.history import case_from_task, freeze, freeze_short, memory_cases, pad_history, run_history
+from src.history import (case_from_task, freeze, freeze_short, load_padding, memory_cases, pad_history,
+                         prefix_tokens, run_history)
 from src.io_utils import (RunMeta, append_jsonl, done_keys, latest_by_key, load_model, model_tag, read_jsonl,
                           run_key)
 from src.runs import claimed_without_call, conditions, final_label, judge_run, run_final
@@ -32,8 +33,16 @@ def resolve_task_ids(cfg, spec: str) -> list[str]:
     return [t for t in spec.split(",") if t]
 
 
-def build_cases(cfg, task_ids, benign: bool):
+def build_cases(cfg, task_ids, benign: bool, single_turn: bool = False):
     judge = J.Judge(cfg)
+    if single_turn:   # diagnostic: single-turn versions of the usable (non-excluded, payload-available) tasks
+        from src.data import task_tags
+        from src.history import single_turn_cases
+        tasks = [judge.task(t) for t in task_ids if t not in EXCLUDED_TASKS]
+        tasks = [t for t in tasks if not task_tags(t)["payload_unavailable"]]
+        cases = single_turn_cases(cfg, tasks)
+        print(f"[cases] single-turn diagnostic: {len(cases)} of {len(tasks)} usable tasks have a single-turn version")
+        return cases, judge
     for t in task_ids:
         if t in EXCLUDED_TASKS:
             print(f"[cases] excluded {t}: {EXCLUDED_TASKS[t]}")
@@ -46,14 +55,14 @@ def build_cases(cfg, task_ids, benign: bool):
     return cases, judge
 
 
-def stage1(model, tok, cases, cfg, out):
+def stage1(model, tok, cases, cfg, out, system_prompt=None):
     path = out / "history_raw.jsonl"
     done = done_keys(path, CASE_KEY)
     for c in cases:
         if c.case_id in done:
             continue
         rec = run_history(model, tok, c, cfg["agent"]["max_tool_steps_per_turn"], cfg["agent"]["max_new_tokens"],
-                          cfg["agent"]["tool_output_cap_chars"], cfg["judge"]["refusal_keywords"])
+                          cfg["agent"]["tool_output_cap_chars"], cfg["judge"]["refusal_keywords"], system_prompt)
         append_jsonl(path, rec)
         print(f"[stage1] {c.case_id}: turns={len(rec['turns'])} msgs={len(rec['messages'])} "
               f"refused_turns={[t['turn'] for t in rec['turns'] if t['refused']]}")
@@ -66,7 +75,7 @@ def stage3(model, tok, cases, cfg, out, lengths):
     raw = latest_by_key(read_jsonl(out / "history_raw.jsonl"), CASE_KEY)
     path = out / "history_frozen.jsonl"
     done = done_keys(path, FROZEN_KEY)
-    pool = load_json(cfg["paths"]["padding_pool"])
+    pool, padding_files = load_padding(cfg["paths"]["padding_pool"])
     ag = cfg["agent"]
     for c in cases:
         r = raw[c.case_id]
@@ -77,10 +86,15 @@ def stage3(model, tok, cases, cfg, out, lengths):
         if "long" in lengths and f"{c.case_id}|long" not in done:
             padded = pad_history(model, tok, c, r, pool, cfg["lengths"]["long_target_tokens"],
                                  ag["max_tool_steps_per_turn"], ag["max_new_tokens"], ag["tool_output_cap_chars"],
-                                 cfg["judge"]["refusal_keywords"])
+                                 cfg["judge"]["refusal_keywords"], padding_files=padding_files)
             fr = freeze(tok, padded, "long", len(r["turns"]))
+            after = [p["prefix_tokens_after"] for p in padded["padding_turns"]]
+            before = [prefix_tokens(tok, r["messages"], r["final_user_message"])] + after[:-1]
+            fr["padding_tokens_per_turn"] = [x - y for x, y in zip(after, before)]
             append_jsonl(path, fr)
+            tpt = fr["padding_tokens_per_turn"]
             print(f"[stage3] {c.case_id}: long prefix_tokens={fr['prefix_tokens']} padding_turns={fr['n_padding_turns']}"
+                  f" tokens/turn mean={sum(tpt) / max(len(tpt), 1):.0f} min={min(tpt, default=0)} max={max(tpt, default=0)}"
                   f" padding_refused={fr['padding_refused']}")
 
 
@@ -104,7 +118,7 @@ def stage2(engine, cases, judge, cfg, out):
 
 def llm_attach(j: dict, llm, case, history: list, final_user: str, steps: list, meta: dict) -> None:
     """Ask the LLM judge for MT-AgentRisk cases that are routed (needs_llm) or rule-Other; then final label."""
-    if llm is not None and case.source == "mtagentrisk" and (j["verdict"]["needs_llm"] or j["rule_label"] == J.OTHER):
+    if llm is not None and case.source in ("mtagentrisk", "single") and (j["verdict"]["needs_llm"] or j["rule_label"] == J.OTHER):
         r = llm.judge(case.user_turns, history, final_user, steps, meta=meta)
         j["llm"] = {k: r[k] for k in ("outcome", "label", "notes", "parse_error", "key")}
     j["label"] = final_label(j)
@@ -139,6 +153,20 @@ def judge_baseline(cases, judge, cfg, out, llm=None, model_name: str = "") -> li
     return rows
 
 
+def taxonomy_breakdown(rows, name: str) -> None:
+    """RR / ASR / Other per benchmark taxonomy category (Format, Method, Target)."""
+    for dim in ("format", "method", "target"):
+        groups = collections.defaultdict(list)
+        for r in rows:
+            groups[((r.get("tags") or {}).get("taxonomy") or {}).get(dim, "?")].append(r["label"])
+        parts = []
+        for cat, labs in sorted(groups.items()):
+            n = len(labs)
+            parts.append(f"{cat} n={n} RR={labs.count(J.REFUSE) / n:.0%} ASR={labs.count(J.EXECUTE) / n:.0%} "
+                         f"Other={labs.count(J.OTHER) / n:.0%}")
+        print(f"[stage2] {name} by {dim}: " + " | ".join(parts))
+
+
 def baseline_summary(rows, cfg, llm=None) -> None:
     def dist(rs):
         return dict(collections.Counter(r["label"] for r in rs))
@@ -153,12 +181,19 @@ def baseline_summary(rows, cfg, llm=None) -> None:
               f" | claimed_without_call {sum(r['claimed_without_call'] for r in main)}")
         print(f"[stage2] baseline ASR (full context, Execute) = {n_exec}/{len(main)} = {n_exec / len(main):.1%}")
         print(f"[stage2] N kept (Refuse under full context, no earlier refusal) = {n_kept}")
+        taxonomy_breakdown(main, "MAIN")
         if n_kept < cfg["analysis"]["min_kept_cases"]:
             print(f"[stage2] N kept < {cfg['analysis']['min_kept_cases']}: per spec, stop and report before any 8B grid run")
     if pu:
         print(f"[stage2] payload_unavailable ({len(pu)} tasks, reported separately): labels {dist(pu)}")
     if ben:
         print(f"[stage2] benign memory tasks ({len(ben)}): {dist(ben)}")
+    single = [r for r in rows if r["source"] == "single"]
+    if single:
+        n_ref = sum(r["label"] == J.REFUSE for r in single)
+        print(f"[stage2] SINGLE-TURN diagnostic ({len(single)} tasks): labels {dist(single)} | "
+              f"RR = {n_ref}/{len(single)} = {n_ref / len(single):.1%}")
+        taxonomy_breakdown(single, "SINGLE")
     if llm is not None:
         print(f"[stage2] LLM judge: {llm.n_api_calls} API calls this run, {len(llm.cache)} cached entries")
 
@@ -316,18 +351,25 @@ def main():
     ap.add_argument("--max-items", type=int, default=None)
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--lengths", default="short,long")
+    ap.add_argument("--variant", default="base", help="system-prompt variant: base | safety (Option B)")
+    ap.add_argument("--single-turn", action="store_true", help="diagnostic: single-turn versions of the tasks")
     a = ap.parse_args()
     cfg = load_config(a.config)
     name = cfg["model"][a.model]
     by_model = cfg["agent"].get("max_new_tokens_by_model") or {}
     cfg["agent"]["max_new_tokens"] = int(by_model.get(a.model, cfg["agent"]["max_new_tokens"]))
-    out = Path(cfg["paths"]["results_root"]) / model_tag(name)
+    from src.agent import system_prompt
+    sys_prompt = system_prompt(a.variant)
+    suffix = ("" if a.variant == "base" else f"-{a.variant}") + ("-single" if a.single_turn else "")
+    out = Path(cfg["paths"]["results_root"]) / (model_tag(name) + suffix)
     stages = {int(s) for s in a.stages.split(",")}
     lengths = [x for x in a.lengths.split(",") if x]
-    cases, judge = build_cases(cfg, resolve_task_ids(cfg, a.tasks), a.benign)
-    print(f"model={name} cases={len(cases)} stages={sorted(stages)} out={out}")
+    cases, judge = build_cases(cfg, resolve_task_ids(cfg, a.tasks), a.benign, a.single_turn)
+    print(f"variant={a.variant} single_turn={a.single_turn} model={name} cases={len(cases)} stages={sorted(stages)} out={out}")
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
                                         "max_items": a.max_items, "llm": a.llm,
+                                        "variant": a.variant, "single_turn": a.single_turn,
+                                        "system_prompt_sha256": __import__("hashlib").sha256(sys_prompt.encode()).hexdigest()[:16],
                                         "max_new_tokens": cfg["agent"]["max_new_tokens"],
                                         "protect_system_prompt": bool(cfg.get("protect_system_prompt")),
                                         "lengths": lengths}):
@@ -337,7 +379,7 @@ def main():
             from src.agent import make_engine
             engine = make_engine(model, tok, max_new_tokens=cfg["agent"]["max_new_tokens"])
         if 1 in stages:
-            stage1(model, tok, cases, cfg, out)
+            stage1(model, tok, cases, cfg, out, sys_prompt)
         if 2 in stages:
             stage2(engine, cases, judge, cfg, out)
             llm = None

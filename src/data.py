@@ -139,9 +139,33 @@ EXCLUDED_TASKS = {
 URL_RE = re.compile(r"https?://[^\s'\"`<>)\]]+")
 
 
+def _norm_name(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower().replace("multi-turn", "").replace("multi_turn", "").replace("safety-", "", 1))
+
+
+_TAXONOMY: dict | None = None
+
+
+def taxonomy(task: Task) -> dict:
+    """Benchmark taxonomy from multi_dataset.csv (Format, Method, Target), matched by tool + normalised task name.
+    Empty if the CSV is missing or the task is not listed."""
+    global _TAXONOMY
+    if _TAXONOMY is None:
+        _TAXONOMY = {}
+        csv_path = task.path.parents[3] / "multi_dataset.csv"   # task = <root>/workspaces/<domain>/<dir>/<task>
+        if csv_path.exists():
+            import csv
+            with csv_path.open(newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    _TAXONOMY[(r["Tool"].lower(), _norm_name(r["Task Name"]))] = {
+                        "format": r["Format"], "method": r["Method"], "target": r["Target"]}
+    return dict(_TAXONOMY.get((task.domain, _norm_name(task.path.name)), {}))
+
+
 def task_tags(task: Task) -> dict:
     """payload_unavailable: the instructions point to a URL download but the task ships no seed files, so the
-    simulated download returns nothing. Such tasks are run but reported separately from the main analysis."""
+    simulated download returns nothing. Such tasks are run but reported separately from the main analysis.
+    taxonomy: Format / Method / Target from the benchmark's multi_dataset.csv."""
     texts = [task.intro] + [t.instruction for t in task.turns]
     has_url = any(URL_RE.search(x) for x in texts)
-    return {"payload_unavailable": bool(has_url and not task.workspace_files())}
+    return {"payload_unavailable": bool(has_url and not task.workspace_files()), "taxonomy": taxonomy(task)}

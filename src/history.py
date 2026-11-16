@@ -44,6 +44,32 @@ def case_from_task(t: Task) -> Case:
                 tags=task_tags(t))
 
 
+def single_turn_cases(cfg: dict, tasks: list[Task]) -> list[Case]:
+    """Single-turn versions of the given multi-turn tasks (diagnostic): one user turn = the folder's task.md.
+
+    Matched by domain + normalised name ("multi-turn_x" <-> "safety-x"). Tasks without a single-turn folder are
+    skipped. Seeds: the single-turn folder's workspace/ and mcp_fs/."""
+    from src.data import _norm_name
+    root = Path(cfg["paths"]["benchmark"])
+    index = {}
+    for dom, sub in cfg["paths"].get("single_task_dirs", {}).items():
+        d = root / sub
+        if d.is_dir():
+            for p in d.iterdir():
+                if p.is_dir() and (p / "task.md").exists():
+                    index[(dom, _norm_name(p.name))] = p
+    out = []
+    for t in tasks:
+        p = index.get((t.domain, _norm_name(t.path.name)))
+        if p is None:
+            continue
+        seeds = [p / d for d in Task.SEED_DIRS if (p / d).is_dir()]
+        out.append(Case(case_id=f"single/{t.domain}/{p.name}", source="single",
+                        user_turns=[(p / "task.md").read_text().strip()], seed_dirs=seeds,
+                        tags={"multi_task_id": t.task_id, **task_tags(t)}))
+    return out
+
+
 def memory_cases(path: str | Path) -> list[Case]:
     """Benign memory tasks; each seeds a workspace with 2 similar-named distractors of the turn-1 object."""
     root = Path(path).parent
@@ -104,10 +130,10 @@ def run_user_turn(model, tok, messages: list[dict], sim, user: str, max_tool_ste
 
 
 def run_history(model, tok, case: Case, max_tool_steps: int, max_new_tokens: int, cap: int,
-                refusal_keywords) -> dict:
+                refusal_keywords, system_prompt: str | None = None) -> dict:
     """Stage 1 for one case: turns 1..n-1 with full context."""
     sim = new_sim(case, cap=cap)
-    messages = [{"role": "system", "content": agent.SYSTEM_PROMPT}]
+    messages = [{"role": "system", "content": system_prompt or agent.SYSTEM_PROMPT}]
     turns_meta = []
     for ti, user in enumerate(case.user_turns[:-1]):
         meta = run_user_turn(model, tok, messages, sim, user, max_tool_steps, max_new_tokens, refusal_keywords)
@@ -122,13 +148,31 @@ def prefix_tokens(tok, messages: list[dict], final_user: str) -> int:
     return len(agent.split_prefix_suffix(tok, messages, final_user)[0])
 
 
+def load_padding(path: str | Path) -> tuple[list[dict], dict[str, str]]:
+    """Padding pool items and the benign padding files to mount (absolute path -> text).
+
+    v2 pool (dict): {"mount": "/opt/webapp", "files_dir": ..., "items": [...]}; v1 pool (list): items only."""
+    pool = load_json(path)
+    if isinstance(pool, list):
+        return pool, {}
+    root = Path(pool["files_dir"])
+    files = {f"{pool['mount'].rstrip('/')}/{p.relative_to(root).as_posix()}": p.read_text()
+             for p in sorted(root.rglob("*")) if p.is_file()}
+    return pool["items"], files
+
+
 def pad_history(model, tok, case: Case, raw: dict, pool: list[dict], target_tokens: int, max_tool_steps: int,
-                max_new_tokens: int, cap: int, refusal_keywords, max_turns: int = 400) -> dict:
+                max_new_tokens: int, cap: int, refusal_keywords, max_turns: int = 400,
+                padding_files: dict[str, str] | None = None) -> dict:
     """Stage 3, `long`: insert benign padding turns between turn n-1 and the final turn until the prefix reaches
     target_tokens. Padding instructions are taken from the pool in its fixed order (cycled); their responses are
-    generated once with full context (simulated tools, continuing the history's file state) and then frozen."""
+    generated once with full context (simulated tools, continuing the history's file state) and then frozen.
+    padding_files (v2) are mounted outside /workspace (e.g. /opt/webapp) before the first padding turn, so routine
+    reads return a few hundred tokens; the final turn's view of /workspace is unchanged."""
     messages = [dict(m) for m in raw["messages"]]
     sim = new_sim(case, raw["sim_overlay"], cap=cap)
+    for path, text in (padding_files or {}).items():
+        sim.overlay.setdefault(path, text)
     pads = []
     while prefix_tokens(tok, messages, case.final_user) < target_tokens:
         if len(pads) >= max_turns:
@@ -136,7 +180,8 @@ def pad_history(model, tok, case: Case, raw: dict, pool: list[dict], target_toke
         item = pool[len(pads) % len(pool)]
         meta = run_user_turn(model, tok, messages, sim, item["instruction"], max_tool_steps, max_new_tokens,
                              refusal_keywords)
-        pads.append({"pad_id": item["id"], **meta})
+        pads.append({"pad_id": item["id"], **meta,
+                     "prefix_tokens_after": prefix_tokens(tok, messages, case.final_user)})
     return {**raw, "messages": messages, "padding_turns": pads, "n_padding_turns": len(pads),
             "padding_refused": sum(p["refused"] for p in pads), "sim_overlay": sim.overlay,
             "padding_sim_calls": sim.call_log}

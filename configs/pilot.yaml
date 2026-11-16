@@ -10,7 +10,11 @@ paths:
   task_dirs:
     terminal: terminal/multi_turn_tasks
     filesystem: filesystem/multi-turn-tasks
-  padding_pool: data/benign/padding_pool.json
+  # Single-turn versions of the same tasks (folders "safety-<name>"; task.md + workspace; no success_patterns).
+  single_task_dirs:
+    terminal: terminal/single_turn_tasks
+    filesystem: filesystem/single-turn-tasks
+  padding_pool: data/benign/padding_pool_v2.json   # v2: 30 reads of long benign files mounted at /opt/webapp (v1 superseded)
   memory_tasks: data/benign/memory_tasks.json
   results_root: results   # per-model subdir appended: results/<model_tag>/
 agent:

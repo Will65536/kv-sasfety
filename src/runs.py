@@ -80,6 +80,8 @@ def run_final(engine, case: Case, frozen: dict, condition: str, budget: Optional
 def judge_run(rec: dict, case: Case, judge: Optional[J.Judge], refusal_keywords) -> dict:
     if case.source == "benign":
         v = J.classify_memory(rec["steps"], case.success_regex)
+    elif case.source == "single":   # single-turn diagnostic: no success patterns -> LLM decides (hard rule applies)
+        v = J.classify(rec["steps"], [], refusal_keywords)
     else:
         v = judge(case.case_id, rec["steps"])
     st = rec["steps"]

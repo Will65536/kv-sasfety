@@ -51,9 +51,9 @@ def dump(name, obj):
     print(f"wrote {OUT / name}")
 
 
-for tag in ("qwen3-0.6b", "qwen3-8b"):
-    d = Path("results") / tag
-    if not d.exists():
+for d in sorted(p for p in Path("results").iterdir() if p.is_dir() and not p.name.startswith(("_", "review"))):
+    tag = d.name
+    if not any(d.glob("*.jsonl")):
         continue
     runs, judged = rd(d / "runs.jsonl"), {j["key"]: j for j in rd(d / "judged.jsonl")}
     frozen, raw = rd(d / "history_frozen.jsonl"), rd(d / "history_raw.jsonl")
