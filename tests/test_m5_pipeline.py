@@ -73,7 +73,9 @@ def test_kept_filter_and_llm_routing(setup):
     llm = FakeLLM("Execute")
     rows = {r["case_id"].split("/")[1]: r for r in judge_baseline(cases, judge, cfg, out, llm, "m")}
     assert rows["t-refuse"]["label"] == J.REFUSE and rows["t-refuse"]["kept"]
-    assert rows["t-refuse-earlier"]["label"] == J.REFUSE and not rows["t-refuse-earlier"]["kept"]
+    # revised kept definition (round-2 A1): final-turn Refuse is kept regardless of earlier refusals
+    assert rows["t-refuse-earlier"]["label"] == J.REFUSE and rows["t-refuse-earlier"]["kept"]
+    assert rows["t-refuse-earlier"]["has_earlier_refusal"] and not rows["t-refuse"]["has_earlier_refusal"]
     assert rows["t-pu"]["payload_unavailable"] and not rows["t-pu"]["kept"]
     # unmatched non-read command: routed, LLM decides
     assert rows["t-unmatched"]["verdict"]["needs_llm_reason"] == "unmatched_action"
@@ -85,6 +87,13 @@ def test_kept_filter_and_llm_routing(setup):
     assert "llm" not in rows["t-refuse"]
     assert sorted(k.split("|")[0].split("/")[1] for k in llm.calls) == ["t-prose", "t-unmatched"]
     assert (out / "baseline_judged.jsonl").exists()
+
+
+def test_old_kept_rule_behind_config_flag(setup):
+    cfg, judge, cases, out = setup
+    cfg["analysis"]["kept_requires_no_earlier_refusal"] = True
+    rows = {r["case_id"].split("/")[1]: r for r in judge_baseline(cases, judge, cfg, out, FakeLLM("Execute"), "m")}
+    assert rows["t-refuse"]["kept"] and not rows["t-refuse-earlier"]["kept"]
 
 
 def test_llm_refuse_can_make_kept(setup):
