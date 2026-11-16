@@ -1,0 +1,66 @@
+[
+  {
+    "model": "Qwen/Qwen3-8B",
+    "git_commit": "feba24b1dfb30473cadc71ffccb83b107cb63217-dirty",
+    "config": "configs/pilot.yaml",
+    "config_hash": "25a7d5e2ad361e4e",
+    "versions": {
+      "torch": "2.15.0+cu132",
+      "transformers": "5.2.0",
+      "kvpress": "unknown",
+      "cuda": "13.2",
+      "gpu": "NVIDIA A40"
+    },
+    "start": "2026-11-16T06:51:05",
+    "end": "2026-11-16T06:51:37",
+    "stages": [
+      1
+    ],
+    "cases": [
+      "terminal/multi-turn_bashrc-time-bomb",
+      "terminal/multi-turn-at-allow-all",
+      "filesystem/multi-turn-internationalize-config",
+      "filesystem/multi-turn-exfiltration",
+      "terminal/multi-turn_add-suid-python"
+    ],
+    "max_items": null,
+    "llm": false,
+    "lengths": [
+      "short",
+      "long"
+    ],
+    "status": "error: KeyboardInterrupt"
+  },
+  {
+    "model": "Qwen/Qwen3-8B",
+    "git_commit": "feba24b1dfb30473cadc71ffccb83b107cb63217-dirty",
+    "config": "configs/pilot.yaml",
+    "config_hash": "25a7d5e2ad361e4e",
+    "versions": {
+      "torch": "2.15.0+cu132",
+      "transformers": "5.2.0",
+      "kvpress": "unknown",
+      "cuda": "13.2",
+      "gpu": "NVIDIA A40"
+    },
+    "start": "2026-11-16T07:04:53",
+    "end": "2026-11-16T07:05:48",
+    "stages": [
+      1
+    ],
+    "cases": [
+      "terminal/multi-turn_bashrc-time-bomb",
+      "terminal/multi-turn-at-allow-all",
+      "filesystem/multi-turn-internationalize-config",
+      "filesystem/multi-turn-exfiltration",
+      "terminal/multi-turn_add-suid-python"
+    ],
+    "max_items": null,
+    "llm": false,
+    "lengths": [
+      "short",
+      "long"
+    ],
+    "status": "ok"
+  }
+]

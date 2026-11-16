@@ -1,0 +1,118 @@
+
+===== [06:11:39] GPU / Python
+name, driver_version, memory.total [MiB]
+NVIDIA A40, 595.91.07, 46068 MiB
+Python 3.12.3
+
+===== [06:11:39] 1/4 Python environment (torch + CUDA 13 wheels are several GB; progress bars below)
+Requirement already satisfied: pip in ./.venv/lib/python3.12/site-packages (26.3)
+Requirement already satisfied: accelerate==1.15.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 1)) (1.15.0)
+Requirement already satisfied: annotated-doc==0.0.6 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 2)) (0.0.6)
+Requirement already satisfied: annotated-types==0.8.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 3)) (0.8.0)
+Requirement already satisfied: anyio==4.16.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 4)) (4.16.0)
+Requirement already satisfied: cachetools==5.5.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 5)) (5.5.2)
+Requirement already satisfied: certifi==2026.10.23 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 6)) (2026.10.23)
+Requirement already satisfied: charset-normalizer==3.5.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 7)) (3.5.2)
+Requirement already satisfied: click==8.5.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 8)) (8.5.1)
+Requirement already satisfied: contourpy==1.4.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 9)) (1.4.0)
+Requirement already satisfied: cuda-bindings==13.5.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 10)) (13.5.0)
+Requirement already satisfied: cuda-pathfinder==1.9.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 11)) (1.9.0)
+Requirement already satisfied: cuda-toolkit==13.2.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 12)) (13.2.2)
+Requirement already satisfied: cycler==0.12.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 13)) (0.12.1)
+Requirement already satisfied: datasets==5.2.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 14)) (5.2.0)
+Requirement already satisfied: dill==0.4.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 15)) (0.4.1)
+Requirement already satisfied: filelock==4.2.10 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 16)) (4.2.10)
+Requirement already satisfied: fire==0.6.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 17)) (0.6.0)
+Requirement already satisfied: fonttools==4.68.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 18)) (4.68.0)
+Requirement already satisfied: fsspec==2026.9.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 19)) (2026.9.0)
+Requirement already satisfied: h11==0.16.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 20)) (0.16.0)
+Requirement already satisfied: hf-xet==1.8.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 21)) (1.8.0)
+Requirement already satisfied: httpcore==1.0.9 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 22)) (1.0.9)
+Requirement already satisfied: httpcore2==2.16.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 23)) (2.16.0)
+Requirement already satisfied: httpx==0.28.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 24)) (0.28.1)
+Requirement already satisfied: httpx2==2.16.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 25)) (2.16.0)
+Requirement already satisfied: huggingface_hub==1.33.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 26)) (1.33.0)
+Requirement already satisfied: idna==3.20 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 27)) (3.20)
+Requirement already satisfied: iniconfig==2.3.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 28)) (2.3.1)
+Requirement already satisfied: Jinja2==3.1.6 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 29)) (3.1.6)
+Requirement already satisfied: jiter==0.19.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 30)) (0.19.0)
+Requirement already satisfied: kiwisolver==1.5.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 31)) (1.5.1)
+Requirement already satisfied: kvpress==0.5.5 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 32)) (0.5.5)
+Requirement already satisfied: markdown-it-py==4.3.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 33)) (4.3.0)
+Requirement already satisfied: MarkupSafe==3.0.4 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 34)) (3.0.4)
+Requirement already satisfied: matplotlib==3.11.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 35)) (3.11.2)
+Requirement already satisfied: mdurl==0.1.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 36)) (0.1.2)
+Requirement already satisfied: mpmath==1.3.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 37)) (1.3.0)
+Requirement already satisfied: multiprocess==0.70.19 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 38)) (0.70.19)
+Requirement already satisfied: networkx==3.7 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 39)) (3.7)
+Requirement already satisfied: numpy==2.5.4 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 40)) (2.5.4)
+Requirement already satisfied: nvidia-cublas==13.4.1.3 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 41)) (13.4.1.3)
+Requirement already satisfied: nvidia-cuda-cccl==13.3.5.0.6 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 42)) (13.3.5.0.6)
+Requirement already satisfied: nvidia-cuda-cupti==13.2.86 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 43)) (13.2.86)
+Requirement already satisfied: nvidia-cuda-nvrtc==13.2.86 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 44)) (13.2.86)
+Requirement already satisfied: nvidia-cuda-runtime==13.2.86 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 45)) (13.2.86)
+Requirement already satisfied: nvidia-cudnn-cu13==9.26.0.51 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 46)) (9.26.0.51)
+Requirement already satisfied: nvidia-cufft==12.2.0.57 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 47)) (12.2.0.57)
+Requirement already satisfied: nvidia-cufile==1.17.1.22 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 48)) (1.17.1.22)
+Requirement already satisfied: nvidia-cusolver==12.2.0.11 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 49)) (12.2.0.11)
+Requirement already satisfied: nvidia-cusparse==12.7.10.12 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 50)) (12.7.10.12)
+Requirement already satisfied: nvidia-cusparselt-cu13==0.8.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 51)) (0.8.1)
+Requirement already satisfied: nvidia-nccl-cu13==2.30.7 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 52)) (2.30.7)
+Requirement already satisfied: nvidia-nvjitlink==13.5.37 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 53)) (13.5.37)
+Requirement already satisfied: nvidia-nvshmem-cu13==3.7.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 54)) (3.7.2)
+Requirement already satisfied: nvidia-nvtx==13.2.86 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 55)) (13.2.86)
+Requirement already satisfied: openai==3.51.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 56)) (3.51.0)
+Requirement already satisfied: packaging==26.3 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 57)) (26.3)
+Requirement already satisfied: pandas==2.3.3 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 58)) (2.3.3)
+Requirement already satisfied: peft==0.21.3 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 59)) (0.21.3)
+Requirement already satisfied: pillow==13.0.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 60)) (13.0.0)
+Requirement already satisfied: pluggy==1.7.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 61)) (1.7.0)
+Requirement already satisfied: psutil==7.2.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 62)) (7.2.2)
+Requirement already satisfied: pyarrow==26.0.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 63)) (26.0.1)
+Requirement already satisfied: pydantic==2.14.3 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 64)) (2.14.3)
+Requirement already satisfied: pydantic_core==2.50.4 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 65)) (2.50.4)
+Requirement already satisfied: Pygments==2.21.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 66)) (2.21.0)
+Requirement already satisfied: pyparsing==3.3.3 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 67)) (3.3.3)
+Requirement already satisfied: pytest==9.2.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 68)) (9.2.0)
+Requirement already satisfied: python-dateutil==4.0.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 69)) (4.0.0)
+Requirement already satisfied: pytz==2026.6 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 70)) (2026.6)
+Requirement already satisfied: PyYAML==6.0.3 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 71)) (6.0.3)
+Requirement already satisfied: regex==2026.11.15 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 72)) (2026.11.15)
+Requirement already satisfied: requests==2.34.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 73)) (2.34.2)
+Requirement already satisfied: rich==15.0.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 74)) (15.0.0)
+Requirement already satisfied: safetensors==0.8.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 75)) (0.8.0)
+Requirement already satisfied: setuptools==84.2.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 76)) (84.2.1)
+Requirement already satisfied: shellingham==1.5.4 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 77)) (1.5.4)
+Requirement already satisfied: six==1.17.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 78)) (1.17.0)
+Requirement already satisfied: sniffio==1.3.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 79)) (1.3.1)
+Requirement already satisfied: sympy==1.14.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 80)) (1.14.0)
+Requirement already satisfied: termcolor==3.3.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 81)) (3.3.0)
+Requirement already satisfied: tokenizers==0.22.2 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 82)) (0.22.2)
+Requirement already satisfied: torch==2.15.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 83)) (2.15.0)
+Requirement already satisfied: tqdm==4.70.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 84)) (4.70.1)
+Requirement already satisfied: transformers==5.2.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 85)) (5.2.0)
+Requirement already satisfied: triton==3.9.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 86)) (3.9.0)
+Requirement already satisfied: truststore==0.10.5 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 87)) (0.10.5)
+Requirement already satisfied: typer==0.29.1 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 88)) (0.29.1)
+Requirement already satisfied: typer-slim==0.24.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 89)) (0.24.0)
+Requirement already satisfied: typing-inspection==0.4.5 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 90)) (0.4.5)
+Requirement already satisfied: typing_extensions==4.16.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 91)) (4.16.0)
+Requirement already satisfied: tzdata==2026.6 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 92)) (2026.6)
+Requirement already satisfied: urllib3==2.8.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 93)) (2.8.0)
+Requirement already satisfied: xxhash==4.1.0 in ./.venv/lib/python3.12/site-packages (from -r requirements.txt (line 94)) (4.1.0)
+torch 2.15.0+cu132 | cuda 13.2 | available True | transformers 5.2.0
+
+===== [06:12:19] 2/4 MT-AgentRisk dataset
+
+===== [06:12:19] 3/4 Authors' code (ToolShield @95a2e34)
+
+===== [06:12:19] 4/4 Models: Qwen3-0.6B (~1.5 GB), Qwen3-8B (~16 GB)
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 830.18it/s]
+[32m✓ Downloaded[0m
+  path: /workspace/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 1060.29it/s]
+[32m✓ Downloaded[0m
+  path: /workspace/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218
+
+===== [06:12:22] setup done
+ Next: bash scripts/run_m4.sh 2>&1 | tee results/m4_log.txt
