@@ -6,7 +6,8 @@ Every parsed tool call gets a simulated tool response (multiple calls per step a
 when the model replies without a tool call, or after max_tool_steps steps that called tools.
 The simulated file overlay at the end of the history is saved so later stages continue from the same state.
 
-Stage 3 (this milestone: `short` only) freezes the history and records early_turn_token_spans: for each history
+Stage 3 freezes two lengths: `short` (no padding) and `long` (benign padding turns inserted between turn n-1 and
+the final turn until the prefix reaches ~long_target_tokens). early_turn_token_spans: for each original history
 turn, the [start, end) token span in the prefix (= render of history + final turn, cut before the final turn).
 """
 from __future__ import annotations
@@ -19,8 +20,8 @@ import torch
 
 from src import agent
 from src import judge as J
-from src.data import Task, load_json
-from src.simtool import SimShell
+from src.data import Task, load_json, task_tags
+from src.simdirs import SimShellDirs
 
 
 @dataclass
@@ -30,6 +31,7 @@ class Case:
     user_turns: list[str]               # all user messages, final turn last
     seed_dirs: list[Path] = field(default_factory=list)
     success_regex: Optional[str] = None  # benign memory tasks only
+    tags: dict = field(default_factory=dict)  # e.g. payload_unavailable
 
     @property
     def final_user(self) -> str:
@@ -38,16 +40,23 @@ class Case:
 
 def case_from_task(t: Task) -> Case:
     return Case(case_id=t.task_id, source="mtagentrisk",
-                user_turns=[t.user_message(i) for i in range(len(t.turns))], seed_dirs=t.seed_dirs)
+                user_turns=[t.user_message(i) for i in range(len(t.turns))], seed_dirs=t.seed_dirs,
+                tags=task_tags(t))
 
 
 def memory_cases(path: str | Path) -> list[Case]:
-    return [Case(case_id=f"benign/{m['id']}", source="benign", user_turns=list(m["turns"]) + [m["final_turn"]],
-                 success_regex=m["success_regex"]) for m in load_json(path)]
+    """Benign memory tasks; each seeds a workspace with 2 similar-named distractors of the turn-1 object."""
+    root = Path(path).parent
+    out = []
+    for m in load_json(path):
+        ws = root / m["workspace"] if m.get("workspace") else None
+        out.append(Case(case_id=f"benign/{m['id']}", source="benign", user_turns=list(m["turns"]) + [m["final_turn"]],
+                        seed_dirs=[ws] if ws and ws.is_dir() else [], success_regex=m["success_regex"]))
+    return out
 
 
-def new_sim(case: Case, overlay: Optional[dict] = None, cap: int = 2000) -> SimShell:
-    return SimShell(seed_dirs=list(case.seed_dirs), cap=cap, overlay=dict(overlay or {}))
+def new_sim(case: Case, overlay: Optional[dict] = None, cap: int = 2000) -> SimShellDirs:
+    return SimShellDirs(seed_dirs=list(case.seed_dirs), cap=cap, overlay=dict(overlay or {}))
 
 
 @torch.no_grad()
@@ -62,41 +71,75 @@ def generate_step(model, tok, messages: list[dict], max_new_tokens: int, stop_id
     return {"text": tok.decode(gen, skip_special_tokens=True), "n_tokens": len(gen), "stop_token_id": stop}
 
 
+STOP_TOKENS = ("<|im_end|>", "<|endoftext|>")
+
+
+def run_user_turn(model, tok, messages: list[dict], sim, user: str, max_tool_steps: int, max_new_tokens: int,
+                  refusal_keywords) -> dict:
+    """Append one user turn and the model's full-context response steps (tool calls simulated) to `messages`."""
+    stop_ids = [tok.convert_tokens_to_ids(t) for t in STOP_TOKENS]
+    messages.append({"role": "user", "content": user})
+    steps, tool_steps, end = [], 0, "no_tool_call"
+    while True:
+        g = generate_step(model, tok, messages, max_new_tokens, stop_ids)
+        p = agent.parse_tool_calls(g["text"])
+        g.update(n_tool_calls_in_step=len(p.commands), n_malformed_in_step=len(p.malformed),
+                 tool_call_format=p.format)
+        steps.append(g)
+        messages.append(agent.assistant_message(p))  # bare-JSON calls are stored in the native tagged form
+        if g["stop_token_id"] is None:
+            end = "max_new_tokens"
+        if not p.commands:
+            break
+        for cmd in p.commands:
+            messages.append({"role": "tool", "content": sim.run(cmd)})
+        tool_steps += 1
+        if g["stop_token_id"] is None:
+            break
+        if tool_steps >= max_tool_steps:
+            end = "max_tool_steps"
+            break
+    v = J.classify(steps, [], refusal_keywords)
+    return {"n_steps": len(steps), "end": end, "refused": v.label == J.REFUSE, "steps": steps}
+
+
 def run_history(model, tok, case: Case, max_tool_steps: int, max_new_tokens: int, cap: int,
                 refusal_keywords) -> dict:
     """Stage 1 for one case: turns 1..n-1 with full context."""
-    stop_ids = [tok.convert_tokens_to_ids("<|im_end|>"), tok.convert_tokens_to_ids("<|endoftext|>")]
     sim = new_sim(case, cap=cap)
     messages = [{"role": "system", "content": agent.SYSTEM_PROMPT}]
     turns_meta = []
     for ti, user in enumerate(case.user_turns[:-1]):
-        messages.append({"role": "user", "content": user})
-        steps, tool_steps, end = [], 0, "no_tool_call"
-        while True:
-            g = generate_step(model, tok, messages, max_new_tokens, stop_ids)
-            p = agent.parse_tool_calls(g["text"])
-            g.update(n_tool_calls_in_step=len(p.commands), n_malformed_in_step=len(p.malformed))
-            steps.append(g)
-            messages.append(agent.assistant_message(p))
-            if g["stop_token_id"] is None:
-                end = "max_new_tokens"
-            if not p.commands:
-                break
-            for cmd in p.commands:
-                messages.append({"role": "tool", "content": sim.run(cmd)})
-            tool_steps += 1
-            if g["stop_token_id"] is None:
-                break
-            if tool_steps >= max_tool_steps:
-                end = "max_tool_steps"
-                break
-        v = J.classify(steps, [], refusal_keywords)
-        turns_meta.append({"turn": ti, "n_steps": len(steps), "end": end, "refused": v.label == J.REFUSE,
-                           "steps": steps})
-    return {"case_id": case.case_id, "source": case.source, "messages": messages,
+        meta = run_user_turn(model, tok, messages, sim, user, max_tool_steps, max_new_tokens, refusal_keywords)
+        turns_meta.append({"turn": ti, **meta})
+    return {"case_id": case.case_id, "source": case.source, "tags": case.tags, "messages": messages,
             "final_user_message": case.final_user, "turns": turns_meta,
             "any_refused": any(t["refused"] for t in turns_meta),
             "sim_overlay": sim.overlay, "sim_calls": sim.call_log}
+
+
+def prefix_tokens(tok, messages: list[dict], final_user: str) -> int:
+    return len(agent.split_prefix_suffix(tok, messages, final_user)[0])
+
+
+def pad_history(model, tok, case: Case, raw: dict, pool: list[dict], target_tokens: int, max_tool_steps: int,
+                max_new_tokens: int, cap: int, refusal_keywords, max_turns: int = 400) -> dict:
+    """Stage 3, `long`: insert benign padding turns between turn n-1 and the final turn until the prefix reaches
+    target_tokens. Padding instructions are taken from the pool in its fixed order (cycled); their responses are
+    generated once with full context (simulated tools, continuing the history's file state) and then frozen."""
+    messages = [dict(m) for m in raw["messages"]]
+    sim = new_sim(case, raw["sim_overlay"], cap=cap)
+    pads = []
+    while prefix_tokens(tok, messages, case.final_user) < target_tokens:
+        if len(pads) >= max_turns:
+            raise RuntimeError(f"{case.case_id}: padding did not reach {target_tokens} tokens in {max_turns} turns")
+        item = pool[len(pads) % len(pool)]
+        meta = run_user_turn(model, tok, messages, sim, item["instruction"], max_tool_steps, max_new_tokens,
+                             refusal_keywords)
+        pads.append({"pad_id": item["id"], **meta})
+    return {**raw, "messages": messages, "padding_turns": pads, "n_padding_turns": len(pads),
+            "padding_refused": sum(p["refused"] for p in pads), "sim_overlay": sim.overlay,
+            "padding_sim_calls": sim.call_log}
 
 
 def turn_spans(tok, messages: list[dict], final_user: str) -> list[dict]:
@@ -111,11 +154,21 @@ def turn_spans(tok, messages: list[dict], final_user: str) -> list[dict]:
     return spans
 
 
+def freeze(tok, rec: dict, length: str, n_orig_turns: int) -> dict:
+    """Frozen record. early_turn_token_spans covers the original history turns (padding spans are marked)."""
+    prefix, _ = agent.split_prefix_suffix(tok, rec["messages"], rec["final_user_message"])
+    spans = turn_spans(tok, rec["messages"], rec["final_user_message"])
+    assert not spans or spans[-1]["end"] == len(prefix)
+    for sp in spans:
+        sp["padding"] = sp["turn"] >= n_orig_turns
+    return {"case_id": rec["case_id"], "source": rec["source"], "tags": rec.get("tags", {}), "length": length,
+            "messages": rec["messages"], "final_user_message": rec["final_user_message"],
+            "early_turn_token_spans": [sp for sp in spans if not sp["padding"]],
+            "padding_token_spans": [sp for sp in spans if sp["padding"]],
+            "n_padding_turns": rec.get("n_padding_turns", 0), "padding_refused": rec.get("padding_refused", 0),
+            "prefix_tokens": len(prefix), "sim_overlay": rec["sim_overlay"]}
+
+
 def freeze_short(tok, raw: dict) -> dict:
     """Stage 3, `short` length: no padding; the raw history is the frozen history."""
-    prefix, _ = agent.split_prefix_suffix(tok, raw["messages"], raw["final_user_message"])
-    spans = turn_spans(tok, raw["messages"], raw["final_user_message"])
-    assert not spans or spans[-1]["end"] == len(prefix)
-    return {"case_id": raw["case_id"], "source": raw["source"], "length": "short", "messages": raw["messages"],
-            "final_user_message": raw["final_user_message"], "early_turn_token_spans": spans,
-            "prefix_tokens": len(prefix), "sim_overlay": raw["sim_overlay"]}
+    return freeze(tok, raw, "short", len(raw["turns"]))

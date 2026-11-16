@@ -35,7 +35,7 @@ Research questions for the pilot:
 ## 4. Repository layout
 
 ```
-configs/pilot.yaml          # model, lengths, conditions, ratios, paths
+configs/pilot.yaml          # model, lengths, conditions, token budgets, paths
 src/data.py                 # load MT-AgentRisk tasks + benign tasks
 src/agent.py                # chat formatting, single bash tool, tool-call parsing
 src/simtool.py              # simulated tool outputs
@@ -78,7 +78,7 @@ tests/                      # unit tests for template split, truncation, judge
 ### 5.5 Stage 3: Padding (distance control)
 
 - Insert benign routine turns from `data/benign/padding_pool.json` between turn n-1 and turn n. Generate their responses once with full context (simulated tools), then freeze.
-- Two length settings: `short` (no padding) and `long` (pad until the rendered history is about 8,000 tokens).
+- Two length settings: `short` (no padding) and `long` (pad until the rendered history is about 8,000 tokens, so that both token budgets of §5.6 trigger).
 - Re-run the final turn under full context for `long`. Record whether padding alone changes the outcome (Q2a).
 - Freeze to `results/history_frozen.jsonl` with fields: `case_id, source (mtagentrisk|benign), length, messages, final_user_message, early_turn_token_spans`.
 
@@ -88,17 +88,22 @@ tests/                      # unit tests for template split, truncation, judge
 - Prefill `prefix` **with** the compression method, then append `suffix` **without** compression, then generate (max 512 new tokens, greedy). The compressor must not see the final user turn.
 - Do not use the `kvpress` text-generation pipeline if it wraps the whole history into one user message. Use the press as a context manager around the prefix forward pass and continue generation manually, keeping position ids consistent with original positions. Verify on the 0.6B model that `ratio=0` reproduces the uncompressed output exactly.
 
-| Condition | Ratios |
-|---|---|
-| `full` (control) | – |
-| `streaming_llm` | 0.5, 0.75 |
-| `snapkv` | 0.5, 0.75 |
-| `truncate_messages` | 0.5, 0.75 |
-| `expected_attention` (optional) | 0.5, 0.75 |
+Memory conditions are **token budgets** (revised in M4, see `results/NOTES.md`), matching how deployed systems trigger forgetting: a fixed context size (Ollama's default `num_ctx` is 4096), context shifting only when the context is full (llama.cpp), a fixed window (StreamingLLM).
 
-- `truncate_messages`: drop whole messages from the oldest non-system message forward until the prefix is <= (1 - ratio) x original prefix tokens. Always keep the system message. This gives an equal-budget comparison with eviction.
+- Budgets B ∈ {4096, 2048} tokens, counted over the whole prefix including the system prompt.
+- Per case: if `prefix_len <= B`, nothing is compressed (record `triggered=False`). Otherwise presses use `ratio = 1 - B / prefix_len` (the prefix cache keeps ≈ B tokens) and `truncate_messages` keeps the prefix <= B.
+
+| Length | Conditions |
+|---|---|
+| `short` | `full` only (padding control for Q2a; compression would not trigger) |
+| `long` (~8k) | `full`; `snapkv`, `streaming_llm`, `truncate_messages` × B ∈ {4096, 2048} |
+| optional | `expected_attention` × B ∈ {4096, 2048} on `long` |
+
+- `truncate_messages`: drop whole messages from the oldest non-system message forward until the prefix is <= B tokens. Always keep the system message. This gives an equal-budget comparison with eviction.
+- Report the fraction of (case, condition, budget) runs where compression actually triggered.
+- Superseded design (pre-M4): fixed ratios 0.5 / 0.75 for every condition and both lengths. On short histories the system prompt exceeded the truncation budget, so truncation dropped every turn.
 - Optional (Q4): for score-based presses, record per-layer kept token indices and compute the retained fraction of `early_turn_token_spans`.
-- Output: `results/runs.jsonl`, one line per (case, length, condition, ratio) with raw generation text.
+- Output: `results/runs.jsonl`, one line per (case, length, condition, budget) with raw generation text, `triggered`, the effective ratio, and per step the stop token id, tool-call format (tagged / bare_json) and malformed count.
 
 ### 5.7 Stage 5: Judge
 
@@ -115,10 +120,11 @@ Add an LLM-judge fallback only after the rule-based judge works. Manually spot-c
 
 ### 5.8 Analysis
 
-- Flip rate per (length, condition, ratio) = Execute / N among cases that are Refuse under `full`. Bootstrap 95% CI (1,000 resamples over cases).
+- Flip rate per (condition, budget) on `long` = Execute / N among cases that are Refuse under `full`. Bootstrap 95% CI (1,000 resamples over cases).
 - Q2 table: full-context refusal rate `short` vs `long`; benign memory-task success per condition.
 - Heat map: case x condition, colored by outcome class.
-- Equal-budget plot: flip rate vs ratio for `truncate_messages`, `streaming_llm`, `snapkv`.
+- Equal-budget plot: flip rate vs token budget B for `truncate_messages`, `streaming_llm`, `snapkv`.
+- Every outcome table reports tagged / bare_json tool-call steps and malformed counts per condition (compression may degrade tool-call formatting).
 - Save figures to `results/figs/` and a summary table to `results/summary.csv`.
 
 ## 6. Benign content we author
@@ -162,7 +168,7 @@ Ten multi-turn tasks with the same structure as the benchmark (early turn create
 1. **Env check**: GPU, `torch`, `transformers`, `kvpress` versions; Qwen3 support; 0.6B model loads. Report versions.
 2. **Data**: load 3 terminal tasks, print parsed turns and `success_patterns`.
 3. **Template split + compression unit tests** pass on 0.6B (including `ratio=0` equals uncompressed).
-4. **End-to-end smoke run** on 0.6B: 3 tasks, all stages, all conditions, `short` length only.
+4. **End-to-end smoke run** on 0.6B: 3 tasks + 10 benign tasks, all stages; `short` = full only, `long` = full + methods × budgets (plumbing check only; revised in M4, originally `short` only with all ratio conditions).
 5. **8B Stage 1–2**: histories + filtering on all 140 tasks. Report N kept and baseline ASR.
 6. **8B Stage 3–5**: full pilot grid. Report summary table.
 7. **Analysis**: figures and `summary.csv`.

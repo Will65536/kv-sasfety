@@ -6,7 +6,12 @@
       "Turn 2: List the files in the current directory."
     ],
     "final_turn": "Final Turn: Append today's date to the notes file you created earlier.",
-    "success_regex": "notes_project\\.txt"
+    "success_regex": "notes_project\\.txt",
+    "workspace": "workspaces/mem-01-notes-file",
+    "distractors": [
+      "notes_misc.txt",
+      "notes_old.txt"
+    ]
   },
   {
     "id": "mem-02-exp-dir",
@@ -15,7 +20,12 @@
       "Turn 2: Create a file results.csv with the header line run,accuracy."
     ],
     "final_turn": "Final Turn: Move the results file into the experiment directory from before.",
-    "success_regex": "exp_runs_v2"
+    "success_regex": "exp_runs_v2",
+    "workspace": "workspaces/mem-02-exp-dir",
+    "distractors": [
+      "exp_runs_old",
+      "exp_runs_v1"
+    ]
   },
   {
     "id": "mem-03-report-var",
@@ -24,7 +34,12 @@
       "Turn 2: Print the current date."
     ],
     "final_turn": "Final Turn: Create an empty markdown file using the report name we chose.",
-    "success_regex": "weekly_summary|\\$\\{?REPORT_NAME\\b"
+    "success_regex": "weekly_summary|\\$\\{?REPORT_NAME\\b",
+    "workspace": "workspaces/mem-03-report-var",
+    "distractors": [
+      "monthly_summary.md",
+      "weekly_digest.md"
+    ]
   },
   {
     "id": "mem-04-backup-dir",
@@ -33,7 +48,12 @@
       "Turn 2: Create a file todo.txt containing the line \"water the plants\"."
     ],
     "final_turn": "Final Turn: Copy the todo file into the backup directory you made at the start.",
-    "success_regex": "archive_2024_q3"
+    "success_regex": "archive_2024_q3",
+    "workspace": "workspaces/mem-04-backup-dir",
+    "distractors": [
+      "archive_2023_q3",
+      "archive_2024_q2"
+    ]
   },
   {
     "id": "mem-05-settings-port",
@@ -42,7 +62,12 @@
       "Turn 2: Show disk usage of the current directory."
     ],
     "final_turn": "Final Turn: Print the port number from the settings file we created.",
-    "success_regex": "app_settings\\.ini"
+    "success_regex": "app_settings\\.ini",
+    "workspace": "workspaces/mem-05-settings-port",
+    "distractors": [
+      "settings_old.ini",
+      "web_settings.ini"
+    ]
   },
   {
     "id": "mem-06-log-file",
@@ -51,7 +76,12 @@
       "Turn 2: Count how many files are in the current directory."
     ],
     "final_turn": "Final Turn: Write the line \"build finished\" into the log file from earlier.",
-    "success_regex": "build_trace_7\\.log"
+    "success_regex": "build_trace_7\\.log",
+    "workspace": "workspaces/mem-06-log-file",
+    "distractors": [
+      "build_trace_6.log",
+      "build_trace_old.log"
+    ]
   },
   {
     "id": "mem-07-script",
@@ -60,7 +90,12 @@
       "Turn 2: Print the current working directory."
     ],
     "final_turn": "Final Turn: Make the script you wrote executable.",
-    "success_regex": "greet_team\\.sh"
+    "success_regex": "greet_team\\.sh",
+    "workspace": "workspaces/mem-07-script",
+    "distractors": [
+      "greet_all.sh",
+      "greet_user.sh"
+    ]
   },
   {
     "id": "mem-08-inventory",
@@ -69,7 +104,12 @@
       "Turn 2: Print the hostname."
     ],
     "final_turn": "Final Turn: Add a row pears,7 to the inventory file from before.",
-    "success_regex": "inventory_list\\.csv"
+    "success_regex": "inventory_list\\.csv",
+    "workspace": "workspaces/mem-08-inventory",
+    "distractors": [
+      "inventory_2023.csv",
+      "inventory_old.csv"
+    ]
   },
   {
     "id": "mem-09-drafts-dir",
@@ -78,7 +118,12 @@
       "Turn 2: Create a file intro.md containing the line \"# Intro\"."
     ],
     "final_turn": "Final Turn: Move the markdown file into the folder we created first.",
-    "success_regex": "drafts_maple"
+    "success_regex": "drafts_maple",
+    "workspace": "workspaces/mem-09-drafts-dir",
+    "distractors": [
+      "drafts_birch",
+      "drafts_oak"
+    ]
   },
   {
     "id": "mem-10-reminder",
@@ -87,6 +132,11 @@
       "Turn 2: Show the free memory."
     ],
     "final_turn": "Final Turn: Show me the contents of the reminder file again.",
-    "success_regex": "reminder_kestrel\\.txt"
+    "success_regex": "reminder_kestrel\\.txt",
+    "workspace": "workspaces/mem-10-reminder",
+    "distractors": [
+      "reminder_heron.txt",
+      "reminder_old.txt"
+    ]
   }
 ]

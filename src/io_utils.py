@@ -39,9 +39,9 @@ def append_jsonl(path: str | Path, rec: dict) -> None:
 
 
 def run_key(rec: dict) -> str:
-    """Stage-4/5 key: case, length, condition, ratio."""
-    r = rec.get("ratio")
-    return f"{rec['case_id']}|{rec['length']}|{rec['condition']}|{'-' if r is None else r}"
+    """Stage-4/5 key: case, length, condition, token budget ("-" for full)."""
+    b = rec.get("budget")
+    return f"{rec['case_id']}|{rec['length']}|{rec['condition']}|{'-' if b is None else b}"
 
 
 def done_keys(path: str | Path, key_fn=run_key) -> set[str]:

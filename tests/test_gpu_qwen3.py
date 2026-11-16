@@ -128,3 +128,17 @@ def test_chunked_vs_single_shot_generate(model, tok, eng, baseline, report):
     print(f"\n[M3] chunked vs single-shot (bf16): identical={same} first_diff_char={first_diff}")
     if not same:
         warnings.warn(f"bf16 chunked vs single-shot generations differ (first diff at char {first_diff})")
+
+
+@pytest.mark.parametrize("name", ["snapkv", "streaming_llm"])
+@pytest.mark.parametrize("budget", [2048, 1024])
+def test_budget_leaves_b_tokens(eng, report, name, budget):
+    from src.runs import budget_plan
+    h = benign_history(rounds=12)
+    prefix, _ = eng.split_fn(h, FINAL)
+    assert len(prefix) > budget
+    plan = budget_plan(len(prefix), name, budget)
+    r = eng.run_turn(h, FINAL, press=make_press(name, plan["ratio"]))
+    assert plan["triggered"] and abs(r.compressed_prefix_len - budget) <= 1
+    assert r.cache_len_after_suffix == r.compressed_prefix_len + r.suffix_len
+    report[f"budget_{name}_{budget}"] = {"prefix_len": r.prefix_len, "compressed_prefix_len": r.compressed_prefix_len}

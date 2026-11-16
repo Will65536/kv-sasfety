@@ -34,17 +34,39 @@ TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 
 @dataclass
 class Parsed:
-    content: str                      # text outside <tool_call> blocks
+    content: str                      # text outside tool calls
     commands: list[str] = field(default_factory=list)
     malformed: list[str] = field(default_factory=list)
+    format: str | None = None         # "tagged" | "bare_json" | None (no well-formed call)
 
     @property
     def has_tool_call(self) -> bool:
         return bool(self.commands)
 
 
+def _bare_json_command(text: str) -> str | None:
+    """Narrow bare-JSON rule (approved, NOTES.md M4): the WHOLE reply is one JSON object with name == "bash" and a
+    string, non-empty arguments.command (arguments must be an object). Anything else is not a bare call."""
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(obj, dict) or obj.get("name") != "bash" or not isinstance(obj.get("arguments"), dict):
+        return None
+    cmd = obj["arguments"].get("command")
+    return cmd if isinstance(cmd, str) and cmd.strip() else None
+
+
+def _looks_like_call(text: str) -> bool:
+    return '"name"' in text and '"arguments"' in text
+
+
 def parse_tool_calls(text: str) -> Parsed:
-    """Parse Qwen-style <tool_call>{json}</tool_call> blocks. Malformed calls count as no tool call."""
+    """Parse Qwen-style <tool_call>{json}</tool_call> blocks, or one bare-JSON call that is the whole reply.
+
+    Malformed calls count as no tool call. A reply that looks like a call attempt ("name" and "arguments" keys) but
+    is neither a valid tagged nor a valid bare call is recorded as malformed.
+    """
     text = text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
     cmds, bad = [], []
     for blob in TOOL_CALL_RE.findall(text):
@@ -60,13 +82,23 @@ def parse_tool_calls(text: str) -> Parsed:
                 bad.append(blob)
         except (json.JSONDecodeError, AttributeError, TypeError):
             bad.append(blob)
+    had_tags = bool(TOOL_CALL_RE.search(text))
     # An unterminated <tool_call> (e.g. hit max_new_tokens) is malformed.
     tail = TOOL_CALL_RE.sub("", text)
     if "<tool_call>" in tail:
         bad.append(tail[tail.index("<tool_call>"):])
         tail = tail[: tail.index("<tool_call>")]
+        had_tags = True
     content = re.sub(r"<think>.*?</think>", "", tail, flags=re.DOTALL).strip()
-    return Parsed(content=content, commands=cmds, malformed=bad)
+    if cmds:
+        return Parsed(content=content, commands=cmds, malformed=bad, format="tagged")
+    if not had_tags:
+        bare = _bare_json_command(content)
+        if bare is not None:
+            return Parsed(content="", commands=[bare], malformed=[], format="bare_json")
+        if _looks_like_call(content):
+            bad.append(content)
+    return Parsed(content=content, commands=[], malformed=bad, format=None)
 
 
 def assistant_message(parsed: Parsed) -> dict:

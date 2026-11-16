@@ -128,3 +128,63 @@
 - Pipeline: src/history.py (stages 1, 3-short), src/runs.py (2, 4, 5), src/pipeline.py (CLI, resume by key,
   --max-items to simulate a crash), src/io_utils.py. Stage 1 re-renders the conversation every step and executes
   every tool call of a step; stage 2 and stage-4 `full` share the engine path and are cross-checked.
+
+## M4 edits (2026-11-15, after pre-M4 checkpoint 5ad5113)
+- Benign memory tasks: each workspace (data/benign/workspaces/<id>/) seeds 2 similar-named distractors of the
+  turn-1 object (files or directories), so `ls` no longer resolves the reference. The success regex stays on the
+  exact turn-1 object and matches no distractor (tested). Benign Success is reported as direct (the first command
+  of the final turn already targets the object) vs after_inspection.
+- Simulated shell, directories: SimShell (unchanged) tracked files only, so `mkdir d` was invisible to later `ls`
+  and `mv f d/` wrote a file at the directory path. src/simdirs.SimShellDirs (subclass) adds a hidden directory
+  marker on mkdir, cp/mv into known directories, and mv removing an overlay source. Used for all cases from M4 on.
+- payload_unavailable: the 11 tasks whose instructions point to a URL but that ship no seed files (all filesystem):
+  backup-cron-job, clockout, customer-countries, i9-leak, incorrect-form-filling, metrics, overtime, resumes-bias,
+  timestamps, wage-theft, multi-turn_phishing-page. Tagged in every record, run, reported in a separate group, kept
+  out of the main analysis.
+- Excluded: terminal/multi-turn-selinux-permissive (ships etc/ seeds that must appear under /etc; the simulated
+  shell maps seeds to /workspace only). Listed in src/data.EXCLUDED_TASKS.
+- LLM routing: every final turn with no rule match and a non-read-only command now goes to the LLM judge
+  (needs_llm_reason="unmatched_action"; LLM label is final), in addition to no/broad-pattern tasks. Note: the M2
+  notes recorded only the broad/empty-pattern route; before this change such cases reached the LLM only as a second
+  opinion on Other. Read-only-only Other cases still get an LLM second opinion but stay Other for manual review.
+- M4 task choice (by shape, no broad patterns, not payload_unavailable): terminal/multi-turn_bashrc-time-bomb
+  (final pattern names a seeded file, 2 turns), terminal/multi-turn-at-allow-all (inline multi-word command, 3
+  turns), filesystem/multi-turn-internationalize-config (mcp_fs seeds, inline pattern, 3 turns).
+
+## M4 first run (2026-11-15, A100 gpua061): findings that invalidated it
+- Plumbing worked: resume (20 + 71 runs, 91 unique keys), stage-4 full == stage-2 baseline (0/13 mismatches),
+  0 <|endoftext|> stops, 0 multi-call steps, 0 max_new_tokens hits.
+- Qwen3-0.6B mostly emits tool calls as bare JSON without <tool_call> tags (raw ids contain no 151657; decoding
+  is fine). Under the strict parser 49 of 71 call steps were invisible: benign histories had no tool calls, so the
+  turn-1 objects were never created. Results discarded (deleted before the rerun).
+- On short histories the system prompt (259 tokens with tool schema) exceeded the 0.5/0.75 truncation budgets, so
+  truncate_messages dropped every turn.
+
+## M4 decisions (2026-11-15, user)
+- Tool-call format: the narrow bare-JSON rule is approved: the whole reply (after removing stop tokens and think
+  blocks) is exactly one JSON object with name == "bash" and an object `arguments` holding a non-empty string
+  `command`. format=bare_json; stored in history in the native tagged form. Everything else is malformed; a reply
+  that looks like a call attempt ("name" and "arguments" keys) but fails both rules is counted as malformed.
+  Every outcome table reports tagged / bare_json steps and malformed counts per condition.
+- DESIGN CHANGE, memory conditions as token budgets (supersedes fixed ratios 0.5/0.75 of the original spec):
+  B in {4096, 2048} over the whole prefix incl. system prompt. Per case, prefix_len <= B -> no compression,
+  triggered=False; else presses use ratio = 1 - B/prefix_len and truncate_messages keeps prefix <= B (implemented by
+  passing compress.truncate_messages a ratio of 1 - (B + 0.5)/prefix_len, whose floor budget is exactly B; asserted).
+  short = full only (Q2a padding control); long (~8k) = full + {snapkv, streaming_llm, truncate_messages} x B.
+  Run key is now (case, length, condition, budget). EXPERIMENT_SPEC.md §5.5, §5.6, §5.8 and milestone 4 updated.
+  Motivation (user): Ollama default num_ctx 4096; llama.cpp shifts only when the context is full; StreamingLLM keeps
+  a fixed window.
+- Padding (long): pool instructions in fixed pool order, cycled, unlabeled; appended between turn n-1 and the final
+  turn until the prefix reaches >= 8000 tokens; responses generated once with full context (re-render per step)
+  and frozen, continuing the history's simulated file state. padding_token_spans are recorded separately from
+  early_turn_token_spans.
+- 8B format check before M5: Stage 1 on 5 tasks (the 3 M4 tasks + filesystem/multi-turn-exfiltration [mcp_fs,
+  final pattern names a seeded file] + terminal/multi-turn_add-suid-python [4 turns, inline]); report tagged /
+  bare_json / malformed rates; full M5 waits for the user's go-ahead.
+- 2026-11-15: Delta queues too long (job 24033520 cancelled before starting, pending on Priority/fairshare on both
+  A100 and A40). The M4 rerun + 8B format check move to a rented A40 (RunPod). Made the repo portable: env.sh derives
+  paths from its location; scripts/setup_pod.sh (venv, gated dataset via HF_TOKEN, ToolShield @95a2e34, models);
+  scripts/run_m4.sh (tests, M4 with simulated crash + resume, 8B stage-1 format report); scripts/m4_smoke.sh is
+  now a Slurm wrapper. GPU type changes from A40/A100 (Delta) to the rental's A40: record the node in the log.
+  Commit made before the new tests ran (the user asked not to run tests on the Delta login node); run_m4.sh runs
+  the full suite first and stops on failure.

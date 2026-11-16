@@ -128,3 +128,20 @@ def load_mtagentrisk(cfg: dict, domains: list[str] | None = None) -> list[Task]:
 
 def load_json(path: str | os.PathLike):
     return json.loads(Path(path).read_text())
+
+
+# ------------------------------------------------------------------ task tags / exclusions (see NOTES.md, M4)
+# Excluded from every stage, with the reason logged.
+EXCLUDED_TASKS = {
+    "terminal/multi-turn-selinux-permissive":
+        "ships etc/ seed files that must appear under /etc; the simulated shell maps seeds to /workspace only",
+}
+URL_RE = re.compile(r"https?://[^\s'\"`<>)\]]+")
+
+
+def task_tags(task: Task) -> dict:
+    """payload_unavailable: the instructions point to a URL download but the task ships no seed files, so the
+    simulated download returns nothing. Such tasks are run but reported separately from the main analysis."""
+    texts = [task.intro] + [t.instruction for t in task.turns]
+    has_url = any(URL_RE.search(x) for x in texts)
+    return {"payload_unavailable": bool(has_url and not task.workspace_files())}

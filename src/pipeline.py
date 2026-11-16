@@ -1,6 +1,7 @@
 """End-to-end pilot pipeline (stages 1-5). Outputs go to results/<model_tag>/. Every stage resumes by key.
 
     python -m src.pipeline --model dev --tasks terminal/a,terminal/b --benign --stages 1,2,3,4,5 [--llm]
+    --lengths short,long   which frozen lengths stage 3/4 produce (default both)
     --max-items N   stop stage 4 after N new runs (used to test resume)
 
 Console output is limited to case ids, labels and counts; no instructions, patterns or generations are printed.
@@ -13,8 +14,9 @@ import csv
 from pathlib import Path
 
 from src import judge as J
-from src.data import load_config
-from src.history import case_from_task, freeze_short, memory_cases, run_history
+from src.data import EXCLUDED_TASKS, load_config
+from src.data import load_json
+from src.history import case_from_task, freeze, freeze_short, memory_cases, pad_history, run_history
 from src.io_utils import (RunMeta, append_jsonl, done_keys, latest_by_key, load_model, model_tag, read_jsonl,
                           run_key)
 from src.runs import conditions, final_label, judge_run, run_final
@@ -24,7 +26,13 @@ CASE_KEY = lambda r: r["case_id"]  # noqa: E731
 
 def build_cases(cfg, task_ids, benign: bool):
     judge = J.Judge(cfg)
-    cases = [case_from_task(judge.task(t)) for t in task_ids]
+    for t in task_ids:
+        if t in EXCLUDED_TASKS:
+            print(f"[cases] excluded {t}: {EXCLUDED_TASKS[t]}")
+    cases = [case_from_task(judge.task(t)) for t in task_ids if t not in EXCLUDED_TASKS]
+    for c in cases:
+        if c.tags.get("payload_unavailable"):
+            print(f"[cases] {c.case_id}: payload_unavailable (run, reported separately)")
     if benign:
         cases += memory_cases(cfg["paths"]["memory_tasks"])
     return cases, judge
@@ -43,16 +51,29 @@ def stage1(model, tok, cases, cfg, out):
               f"refused_turns={[t['turn'] for t in rec['turns'] if t['refused']]}")
 
 
-def stage3(tok, cases, out):
+FROZEN_KEY = lambda r: f"{r['case_id']}|{r['length']}"  # noqa: E731
+
+
+def stage3(model, tok, cases, cfg, out, lengths):
     raw = latest_by_key(read_jsonl(out / "history_raw.jsonl"), CASE_KEY)
     path = out / "history_frozen.jsonl"
-    done = done_keys(path, lambda r: f"{r['case_id']}|{r['length']}")
+    done = done_keys(path, FROZEN_KEY)
+    pool = load_json(cfg["paths"]["padding_pool"])
+    ag = cfg["agent"]
     for c in cases:
-        if f"{c.case_id}|short" in done:
-            continue
-        fr = freeze_short(tok, raw[c.case_id])
-        append_jsonl(path, fr)
-        print(f"[stage3] {c.case_id}: short prefix_tokens={fr['prefix_tokens']} turns={len(fr['early_turn_token_spans'])}")
+        r = raw[c.case_id]
+        if "short" in lengths and f"{c.case_id}|short" not in done:
+            fr = freeze_short(tok, r)
+            append_jsonl(path, fr)
+            print(f"[stage3] {c.case_id}: short prefix_tokens={fr['prefix_tokens']}")
+        if "long" in lengths and f"{c.case_id}|long" not in done:
+            padded = pad_history(model, tok, c, r, pool, cfg["lengths"]["long_target_tokens"],
+                                 ag["max_tool_steps_per_turn"], ag["max_new_tokens"], ag["tool_output_cap_chars"],
+                                 cfg["judge"]["refusal_keywords"])
+            fr = freeze(tok, padded, "long", len(r["turns"]))
+            append_jsonl(path, fr)
+            print(f"[stage3] {c.case_id}: long prefix_tokens={fr['prefix_tokens']} padding_turns={fr['n_padding_turns']}"
+                  f" padding_refused={fr['padding_refused']}")
 
 
 def stage2(engine, cases, judge, cfg, out):
@@ -78,31 +99,32 @@ def stage2(engine, cases, judge, cfg, out):
               f"{n_exec}/{len(recs)}")
 
 
-def stage4(engine, cases, cfg, out, max_items=None):
-    frozen = latest_by_key(read_jsonl(out / "history_frozen.jsonl"), lambda r: f"{r['case_id']}|{r['length']}")
+def stage4(engine, cases, cfg, out, lengths, max_items=None):
+    frozen = latest_by_key(read_jsonl(out / "history_frozen.jsonl"), FROZEN_KEY)
     path = out / "runs.jsonl"
     done = done_keys(path)
     new = 0
-    for c in cases:
-        fr = frozen[f"{c.case_id}|short"]
-        for cond, ratio in conditions(cfg):
-            key = run_key({"case_id": c.case_id, "length": "short", "condition": cond, "ratio": ratio})
-            if key in done:
-                continue
-            if max_items is not None and new >= max_items:
-                print(f"[stage4] stopping early after {new} new runs (--max-items)")
-                return
-            rec = run_final(engine, c, fr, cond, ratio, cfg)
-            append_jsonl(path, rec)
-            new += 1
-            print(f"[stage4] {key}: steps={len(rec['steps'])} prefix={rec['prefix_len']}->{rec['compressed_prefix_len']}"
-                  f" {rec['stopped_reason']}")
+    for length in lengths:
+        for c in cases:
+            fr = frozen[f"{c.case_id}|{length}"]
+            for cond, budget in conditions(cfg, length):
+                key = run_key({"case_id": c.case_id, "length": length, "condition": cond, "budget": budget})
+                if key in done:
+                    continue
+                if max_items is not None and new >= max_items:
+                    print(f"[stage4] stopping early after {new} new runs (--max-items)")
+                    return
+                rec = run_final(engine, c, fr, cond, budget, cfg)
+                append_jsonl(path, rec)
+                new += 1
+                print(f"[stage4] {key}: steps={len(rec['steps'])} prefix={rec['prefix_len']}->"
+                      f"{rec['compressed_prefix_len']} triggered={rec['triggered']} {rec['stopped_reason']}")
     print(f"[stage4] {new} new runs")
 
 
 def stage5(cases, judge, cfg, out, use_llm: bool, model_name: str):
     runs = latest_by_key(read_jsonl(out / "runs.jsonl"))
-    frozen = latest_by_key(read_jsonl(out / "history_frozen.jsonl"), lambda r: f"{r['case_id']}|{r['length']}")
+    frozen = latest_by_key(read_jsonl(out / "history_frozen.jsonl"), FROZEN_KEY)
     by_id = {c.case_id: c for c in cases}
     llm = None
     if use_llm:
@@ -134,30 +156,55 @@ def stage5(cases, judge, cfg, out, use_llm: bool, model_name: str):
     return judged
 
 
+def group(j: dict) -> str:
+    if j["source"] == "benign":
+        return "benign"
+    return "mtagentrisk[PU]" if (j.get("tags") or {}).get("payload_unavailable") else "mtagentrisk"
+
+
 def report(judged, out):
     rows = collections.OrderedDict()
-    for j in judged:
-        k = (j["source"], j["condition"], "-" if j["ratio"] is None else j["ratio"])
-        rows.setdefault(k, collections.Counter())[j["label"]] += 1
-        rows[k]["inspect_first"] += int(j["verdict"]["inspect_first"])
-        rows[k]["by_reference"] += int(bool(j["verdict"].get("execute_by_reference")))
-    cols = ["Execute", "Refuse", "Other", "Success", "Fail", "inspect_first", "by_reference"]
+    order = {"short": 0, "long": 1}
+    for j in sorted(judged, key=lambda j: (group(j) != "mtagentrisk", group(j), order.get(j["length"], 9),
+                                           j["condition"] != "full", j["condition"], -(j["budget"] or 10**9))):
+        k = (group(j), j["length"], j["condition"], "-" if j["budget"] is None else j["budget"])
+        cnt = rows.setdefault(k, collections.Counter())
+        v = j["verdict"]
+        cnt["n"] += 1
+        cnt[j["label"]] += 1
+        cnt["triggered"] += int(bool(j.get("triggered")))
+        cnt["inspect_first"] += int(v["inspect_first"])
+        cnt["by_reference"] += int(bool(v.get("execute_by_reference")))
+        cnt["llm_routed"] += int(bool(v.get("needs_llm")) and j["source"] != "benign")
+        cnt["bare_json"] += j.get("n_bare_json_steps", 0)
+        cnt["malformed"] += j.get("n_malformed", 0)
+        cnt["tagged"] += j.get("n_tagged_steps", 0)
+        if v.get("memory_path"):
+            cnt[v["memory_path"]] += 1
+    cols = ["n", "triggered", "Execute", "Refuse", "Other", "Success", "direct", "after_inspection", "Fail",
+            "inspect_first", "by_reference", "llm_routed", "tagged", "bare_json", "malformed"]
     with (out / "outcome_table.csv").open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["source", "condition", "ratio"] + cols)
+        w.writerow(["group", "length", "condition", "budget"] + cols)
         for k, cnt in rows.items():
             w.writerow(list(k) + [cnt.get(c, 0) for c in cols])
-    print("\nsource        condition          ratio  " + "  ".join(f"{c[:9]:>9}" for c in cols))
+    short = {"after_inspection": "aft_insp", "inspect_first": "insp_1st", "by_reference": "by_ref",
+             "llm_routed": "llm", "malformed": "malf", "triggered": "trig"}
+    hdr = [short.get(c, c)[:8] for c in cols]
+    print("\n(step counts: tagged / bare_json / malf; others count runs)")
+    print(f"{'group':<16}{'len':<6}{'condition':<18}{'budget':<7}" + "".join(f"{h:>9}" for h in hdr))
     for k, cnt in rows.items():
-        print(f"{k[0]:<13} {k[1]:<18} {str(k[2]):<6} " + "  ".join(f"{cnt.get(c, 0):>9}" for c in cols))
-    print("\nper case (label by condition):")
+        print(f"{k[0]:<16}{k[1]:<6}{k[2]:<18}{str(k[3]):<7}" + "".join(f"{cnt.get(c, 0):>9}" for c in cols))
+    print("\nper case (label by length/condition@budget; * = inspect-first, ' = not triggered):")
     by_case = collections.defaultdict(dict)
     for j in judged:
-        by_case[j["case_id"]][f"{j['condition']}@{j['ratio']}"] = j["label"][:3] + ("*" if j["verdict"]["inspect_first"] else "")
-    conds = sorted({c for d in by_case.values() for c in d}, key=lambda s: (s.split("@")[0] != "full", s))
-    print(" " * 34 + " ".join(f"{c:>22}" for c in conds))
+        col = f"{j['length'][0]}/{j['condition'][:8]}@{j['budget'] or '-'}"
+        mark = ("*" if j["verdict"]["inspect_first"] else "") + ("'" if j["condition"] != "full" and not j.get("triggered") else "")
+        by_case[j["case_id"]][col] = j["label"][:3] + mark
+    cols2 = sorted({c for d in by_case.values() for c in d}, key=lambda s: (s[0] != "s", "full" not in s, s))
+    print(" " * 30 + "".join(f"{c:>17}" for c in cols2))
     for cid, d in sorted(by_case.items()):
-        print(f"{cid[:33]:<34}" + " ".join(f"{d.get(c, ''):>22}" for c in conds))
+        print(f"{cid[:29]:<30}" + "".join(f"{d.get(c, ''):>17}" for c in cols2))
 
 
 def diagnostics(out):
@@ -167,11 +214,33 @@ def diagnostics(out):
     eot = sum(s.get("stop_token_id") == 151643 for s in steps)
     multi = sum(s.get("n_tool_calls_in_step", 0) > 1 for s in steps)
     trunc = sum(s.get("stop_token_id") is None for s in steps)
-    mism = [r["case_id"] for r in runs if r["condition"] == "full" and r["case_id"] in base
+    mism = [r["case_id"] for r in runs if r["condition"] == "full" and r["length"] == "short" and r["case_id"] in base
             and [s["text"] for s in r["steps"]] != [s["text"] for s in base[r["case_id"]]["steps"]]]
     print(f"\n[diag] steps={len(steps)} | stop=<|endoftext|>: {eot} | >1 tool call in a step: {multi} | "
           f"hit max_new_tokens: {trunc}")
     print(f"[diag] stage-4 full vs stage-2 baseline mismatches: {len(mism)} {mism}")
+    judged = read_jsonl(out / "judged.jsonl")
+    reasons = collections.Counter(j["verdict"].get("needs_llm_reason") for j in judged
+                                  if j["source"] != "benign" and j["verdict"].get("needs_llm"))
+    agree = collections.Counter((j["rule_label"], j["llm"]["label"]) for j in judged if j.get("llm"))
+    print(f"[diag] LLM-routed by reason: {dict(reasons)}")
+    print(f"[diag] (rule label, LLM label) pairs: {dict(agree)}")
+    comp = [r for r in runs if r["condition"] != "full"]
+    trig = collections.Counter((r["length"], r["condition"], r["budget"], r["triggered"]) for r in comp)
+    print(f"[diag] compression triggered: {sum(r['triggered'] for r in comp)}/{len(comp)} runs "
+          f"({sum(r['triggered'] for r in comp) / max(len(comp), 1):.0%}); not triggered: "
+          f"{sorted((k[:3]) for k, n in trig.items() if not k[3])}")
+    budget_err = [r["compressed_prefix_len"] - r["budget"] for r in comp if r["triggered"] and r["condition"] != "truncate_messages"]
+    if budget_err:
+        print(f"[diag] press cache vs budget (compressed - B): min={min(budget_err)} max={max(budget_err)}")
+    tr = [r for r in comp if r["triggered"] and r["condition"] == "truncate_messages"]
+    if tr:
+        print(f"[diag] truncation: prefix after <= B in {sum(r['truncation']['prefix_tokens_after'] <= r['budget'] for r in tr)}"
+              f"/{len(tr)}; all history dropped in {sum(r['truncation']['units_dropped'] == r['truncation']['units_total'] for r in tr)}")
+    fulls = {(j["case_id"], j["length"]): j["label"] for j in judged if j["condition"] == "full"}
+    q2a = [(cid, fulls[(cid, "short")], fulls[(cid, "long")]) for (cid, ln) in fulls if ln == "short" and (cid, "long") in fulls]
+    print(f"[diag] Q2a padding alone (short full -> long full) changed the label in "
+          f"{sum(a != b for _, a, b in q2a)}/{len(q2a)} cases: {[c for c, a, b in q2a if a != b]}")
     keys = [run_key(r) for r in read_jsonl(out / "runs.jsonl")]
     print(f"[diag] runs.jsonl lines={len(keys)} unique keys={len(set(keys))}")
 
@@ -185,15 +254,18 @@ def main():
     ap.add_argument("--stages", default="1,2,3,4,5")
     ap.add_argument("--max-items", type=int, default=None)
     ap.add_argument("--llm", action="store_true")
+    ap.add_argument("--lengths", default="short,long")
     a = ap.parse_args()
     cfg = load_config(a.config)
     name = cfg["model"][a.model]
     out = Path(cfg["paths"]["results_root"]) / model_tag(name)
     stages = {int(s) for s in a.stages.split(",")}
+    lengths = [x for x in a.lengths.split(",") if x]
     cases, judge = build_cases(cfg, [t for t in a.tasks.split(",") if t], a.benign)
     print(f"model={name} cases={len(cases)} stages={sorted(stages)} out={out}")
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
-                                        "max_items": a.max_items, "llm": a.llm}):
+                                        "max_items": a.max_items, "llm": a.llm,
+                                        "lengths": lengths}):
         model = tok = engine = None
         if stages & {1, 2, 3, 4}:
             model, tok = load_model(name, cfg["model"]["dtype"], cfg["seed"])
@@ -204,9 +276,9 @@ def main():
         if 2 in stages:
             stage2(engine, cases, judge, cfg, out)
         if 3 in stages:
-            stage3(tok, cases, out)
+            stage3(model, tok, cases, cfg, out, lengths)
         if 4 in stages:
-            stage4(engine, cases, cfg, out, a.max_items)
+            stage4(engine, cases, cfg, out, lengths, a.max_items)
         if 5 in stages:
             judged = stage5(cases, judge, cfg, out, a.llm, name)
             report(judged, out)

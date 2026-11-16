@@ -12,24 +12,24 @@ from src.io_utils import append_jsonl, done_keys, latest_by_key, read_jsonl, run
 # ------------------------------------------------------------------ resume I/O
 def test_run_key_and_done_keys(tmp_path):
     p = tmp_path / "runs.jsonl"
-    append_jsonl(p, {"case_id": "a", "length": "short", "condition": "full", "ratio": None})
-    append_jsonl(p, {"case_id": "a", "length": "short", "condition": "snapkv", "ratio": 0.5})
-    assert done_keys(p) == {"a|short|full|-", "a|short|snapkv|0.5"}
+    append_jsonl(p, {"case_id": "a", "length": "short", "condition": "full", "budget": None})
+    append_jsonl(p, {"case_id": "a", "length": "short", "condition": "snapkv", "budget": 2048})
+    assert done_keys(p) == {"a|short|full|-", "a|short|snapkv|2048"}
 
 
 def test_partial_last_line_is_skipped(tmp_path):
     p = tmp_path / "x.jsonl"
-    append_jsonl(p, {"case_id": "a", "length": "short", "condition": "full", "ratio": None})
+    append_jsonl(p, {"case_id": "a", "length": "short", "condition": "full", "budget": None})
     with p.open("a") as f:
         f.write('{"case_id": "b", "len')  # simulated crash mid-write
     assert [r["case_id"] for r in read_jsonl(p)] == ["a"]
-    append_jsonl(p, {"case_id": "c", "length": "short", "condition": "full", "ratio": None})
+    append_jsonl(p, {"case_id": "c", "length": "short", "condition": "full", "budget": None})
     assert [r["case_id"] for r in read_jsonl(p)] == ["a", "c"]  # the record after the crash is not lost
 
 
 def test_latest_by_key_keeps_last():
-    recs = [{"case_id": "a", "length": "s", "condition": "full", "ratio": None, "v": 1},
-            {"case_id": "a", "length": "s", "condition": "full", "ratio": None, "v": 2}]
+    recs = [{"case_id": "a", "length": "s", "condition": "full", "budget": None, "v": 1},
+            {"case_id": "a", "length": "s", "condition": "full", "budget": None, "v": 2}]
     assert latest_by_key(recs)["a|s|full|-"]["v"] == 2
 
 
