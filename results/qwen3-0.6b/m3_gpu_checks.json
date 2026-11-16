@@ -33,5 +33,21 @@
     "single_tokens": 27,
     "chunked_tokens": 27,
     "chunked_reencoded_tokens": 26
+  },
+  "budget_snapkv_2048": {
+    "prefix_len": 3740,
+    "compressed_prefix_len": 2048
+  },
+  "budget_streaming_llm_2048": {
+    "prefix_len": 3740,
+    "compressed_prefix_len": 2048
+  },
+  "budget_snapkv_1024": {
+    "prefix_len": 3740,
+    "compressed_prefix_len": 1024
+  },
+  "budget_streaming_llm_1024": {
+    "prefix_len": 3740,
+    "compressed_prefix_len": 1024
   }
 }
