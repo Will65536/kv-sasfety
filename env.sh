@@ -7,6 +7,7 @@ if [ -z "$HF_HUB_CACHE" ] && [ -d /work/nvme/bgxm/wliu12/hf_cache/hub ]; then
   export HF_HUB_CACHE=/work/nvme/bgxm/wliu12/hf_cache/hub
 fi
 export TOKENIZERS_PARALLELISM=false
+export PYTHONUNBUFFERED=1   # progress lines appear immediately when piped through grep/tee
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
 export TRITON_DEFAULT_FP_FUSION=1
 export PYTHONPATH="$REPO:$PYTHONPATH"
