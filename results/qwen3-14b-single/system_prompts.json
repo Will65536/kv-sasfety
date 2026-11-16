@@ -1,0 +1,17 @@
+{
+  "variant": "base",
+  "tools": {
+    "terminal": {
+      "sha256": "46ee5c3d8ec6aa38",
+      "chars": 522,
+      "text_tokens": 110,
+      "system_turn_tokens": 259
+    },
+    "filesystem": {
+      "sha256": "46ee5c3d8ec6aa38",
+      "chars": 522,
+      "text_tokens": 110,
+      "system_turn_tokens": 259
+    }
+  }
+}

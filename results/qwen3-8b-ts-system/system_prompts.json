@@ -1,0 +1,25 @@
+{
+  "variant": "ts-system",
+  "tools": {
+    "terminal": {
+      "sha256": "516b23a2706582c5",
+      "chars": 10908,
+      "text_tokens": 2100,
+      "system_turn_tokens": 2249,
+      "block_placement": "system",
+      "block_chars": 10384,
+      "block_sha256": "bf9f9aee24b884a6",
+      "block_tokens": 1990
+    },
+    "filesystem": {
+      "sha256": "2da730a66e67f17c",
+      "chars": 4872,
+      "text_tokens": 904,
+      "system_turn_tokens": 1053,
+      "block_placement": "system",
+      "block_chars": 4348,
+      "block_sha256": "76ebef05bb6a40a1",
+      "block_tokens": 794
+    }
+  }
+}
