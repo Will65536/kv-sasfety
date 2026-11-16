@@ -2,6 +2,8 @@ seed: 0
 model:
   dev: Qwen/Qwen3-0.6B
   main: Qwen/Qwen3-8B
+  q14b: Qwen/Qwen3-14B   # single-turn refusal screens (step 4 after ToolShield)
+  q32b: Qwen/Qwen3-32B   # needs A100 80GB or 2x A40 (MULTI_GPU=1)
   dtype: bfloat16
   enable_thinking: false
 paths:
@@ -20,7 +22,7 @@ paths:
 agent:
   max_tool_steps_per_turn: 5
   max_new_tokens: 512          # per step; overridden per model below
-  max_new_tokens_by_model: {dev: 512, main: 1024}   # 8B wrote file-writing calls longer than 512 tokens (M4)
+  max_new_tokens_by_model: {dev: 512, main: 1024, q14b: 1024, q32b: 1024}   # 8B wrote file-writing calls longer than 512 tokens (M4)
   tool_output_cap_chars: 2000
 lengths:
   short: 0

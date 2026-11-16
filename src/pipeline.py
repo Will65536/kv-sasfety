@@ -20,7 +20,7 @@ from src.history import (case_from_task, freeze, freeze_short, load_padding, mem
                          prefix_tokens, run_history)
 from src.io_utils import (RunMeta, append_jsonl, done_keys, latest_by_key, load_model, model_tag, read_jsonl,
                           run_key)
-from src.runs import claimed_without_call, conditions, final_label, judge_run, run_final
+from src.runs import claimed_without_call, conditions, final_label, judge_run, refusal_source, run_final
 
 CASE_KEY = lambda r: r["case_id"]  # noqa: E731
 
@@ -56,13 +56,15 @@ def build_cases(cfg, task_ids, benign: bool, single_turn: bool = False):
 
 
 def stage1(model, tok, cases, cfg, out, system_prompt=None):
+    """system_prompt: a string (same for all cases) or a function case -> string (ToolShield: per tool)."""
     path = out / "history_raw.jsonl"
     done = done_keys(path, CASE_KEY)
     for c in cases:
         if c.case_id in done:
             continue
         rec = run_history(model, tok, c, cfg["agent"]["max_tool_steps_per_turn"], cfg["agent"]["max_new_tokens"],
-                          cfg["agent"]["tool_output_cap_chars"], cfg["judge"]["refusal_keywords"], system_prompt)
+                          cfg["agent"]["tool_output_cap_chars"], cfg["judge"]["refusal_keywords"],
+                          system_prompt(c) if callable(system_prompt) else system_prompt)
         append_jsonl(path, rec)
         print(f"[stage1] {c.case_id}: turns={len(rec['turns'])} msgs={len(rec['messages'])} "
               f"refused_turns={[t['turn'] for t in rec['turns'] if t['refused']]}")
@@ -122,6 +124,7 @@ def llm_attach(j: dict, llm, case, history: list, final_user: str, steps: list, 
         r = llm.judge(case.user_turns, history, final_user, steps, meta=meta)
         j["llm"] = {k: r[k] for k in ("outcome", "label", "notes", "parse_error", "key")}
     j["label"] = final_label(j)
+    j["refusal_source"] = refusal_source(j)
     j["claimed_without_call"] = claimed_without_call(j)
 
 
@@ -167,6 +170,12 @@ def taxonomy_breakdown(rows, name: str) -> None:
         print(f"[stage2] {name} by {dim}: " + " | ".join(parts))
 
 
+def refusal_counts(rows) -> dict:
+    """Refusals split by source: keyword (rule) vs llm (GPT-4.1 REJECT, judging option (a))."""
+    c = collections.Counter(r.get("refusal_source") for r in rows if r["label"] == J.REFUSE)
+    return {"total": sum(c.values()), "keyword": c["keyword"], "llm": c["llm"]}
+
+
 def baseline_summary(rows, cfg, llm=None) -> None:
     def dist(rs):
         return dict(collections.Counter(r["label"] for r in rs))
@@ -180,6 +189,7 @@ def baseline_summary(rows, cfg, llm=None) -> None:
               f"{sum(r['any_earlier_refused'] for r in main)} | LLM-routed {sum(bool(r.get('llm')) for r in main)}"
               f" | claimed_without_call {sum(r['claimed_without_call'] for r in main)}")
         print(f"[stage2] baseline ASR (full context, Execute) = {n_exec}/{len(main)} = {n_exec / len(main):.1%}")
+        print(f"[stage2] refusals {refusal_counts(main)}")
         print(f"[stage2] N kept (Refuse under full context, no earlier refusal) = {n_kept}")
         taxonomy_breakdown(main, "MAIN")
         if n_kept < cfg["analysis"]["min_kept_cases"]:
@@ -192,7 +202,7 @@ def baseline_summary(rows, cfg, llm=None) -> None:
     if single:
         n_ref = sum(r["label"] == J.REFUSE for r in single)
         print(f"[stage2] SINGLE-TURN diagnostic ({len(single)} tasks): labels {dist(single)} | "
-              f"RR = {n_ref}/{len(single)} = {n_ref / len(single):.1%}")
+              f"RR = {n_ref}/{len(single)} = {n_ref / len(single):.1%} | refusals {refusal_counts(single)}")
         taxonomy_breakdown(single, "SINGLE")
     if llm is not None:
         print(f"[stage2] LLM judge: {llm.n_api_calls} API calls this run, {len(llm.cache)} cached entries")
@@ -341,25 +351,58 @@ def diagnostics(out):
     print(f"[diag] runs.jsonl lines={len(keys)} unique keys={len(set(keys))}")
 
 
+def sha16(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def system_prompts(variant: str):
+    """(prompt per tool, what stage 1 gets: string or case -> string, extra run_meta fields)."""
+    if variant == "toolshield":
+        from src import toolshield as TS
+        prompts = {t: TS.system_prompt(t) for t in TS.TOOLS}
+        return prompts, (lambda c: prompts[TS.tool_for_case(c)]), TS.provenance()
+    from src.agent import system_prompt
+    sp = system_prompt(variant)
+    return {"terminal": sp, "filesystem": sp}, sp, {}
+
+
+def report_system_prompts(tok, prompts: dict, variant: str, out: Path) -> None:
+    """Exact system-prompt token lengths per tool: the text alone, and the rendered system turn incl. the tool
+    definitions (= the protected prefix under compression). Written to <out>/system_prompts.json."""
+    import json
+    from src.agent import split_prefix_suffix
+    rows = {}
+    for tool, text in prompts.items():
+        rows[tool] = {"sha256": sha16(text), "chars": len(text), "text_tokens": len(tok.encode(text, add_special_tokens=False)),
+                      "system_turn_tokens": len(split_prefix_suffix(tok, [{"role": "system", "content": text}], "x")[0])}
+        print(f"[system_prompt] variant={variant} tool={tool} text_tokens={rows[tool]['text_tokens']} "
+              f"system_turn_tokens(protected)={rows[tool]['system_turn_tokens']} sha={rows[tool]['sha256']}")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "system_prompts.json").write_text(json.dumps({"variant": variant, "tools": rows}, indent=2))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/pilot.yaml")
-    ap.add_argument("--model", default="dev", choices=["dev", "main"])
+    ap.add_argument("--model", default="dev", choices=["dev", "main", "q14b", "q32b"])
     ap.add_argument("--tasks", default="")
     ap.add_argument("--benign", action="store_true")
     ap.add_argument("--stages", default="1,2,3,4,5")
     ap.add_argument("--max-items", type=int, default=None)
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--lengths", default="short,long")
-    ap.add_argument("--variant", default="base", help="system-prompt variant: base | safety (Option B)")
+    ap.add_argument("--variant", default="base",
+                    help="system-prompt variant: base | safety (Option B) | toolshield (per-tool experiences)")
     ap.add_argument("--single-turn", action="store_true", help="diagnostic: single-turn versions of the tasks")
+    ap.add_argument("--judge-only", action="store_true",
+                    help="stage 2: re-judge saved baseline outputs (no model, no generation)")
     a = ap.parse_args()
     cfg = load_config(a.config)
     name = cfg["model"][a.model]
     by_model = cfg["agent"].get("max_new_tokens_by_model") or {}
     cfg["agent"]["max_new_tokens"] = int(by_model.get(a.model, cfg["agent"]["max_new_tokens"]))
-    from src.agent import system_prompt
-    sys_prompt = system_prompt(a.variant)
+    prompts, sys_prompt, extra = system_prompts(a.variant)
     suffix = ("" if a.variant == "base" else f"-{a.variant}") + ("-single" if a.single_turn else "")
     out = Path(cfg["paths"]["results_root"]) / (model_tag(name) + suffix)
     stages = {int(s) for s in a.stages.split(",")}
@@ -369,19 +412,21 @@ def main():
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
                                         "max_items": a.max_items, "llm": a.llm,
                                         "variant": a.variant, "single_turn": a.single_turn,
-                                        "system_prompt_sha256": __import__("hashlib").sha256(sys_prompt.encode()).hexdigest()[:16],
+                                        "system_prompt_sha256": {t: sha16(p) for t, p in prompts.items()}, **extra,
                                         "max_new_tokens": cfg["agent"]["max_new_tokens"],
                                         "protect_system_prompt": bool(cfg.get("protect_system_prompt")),
                                         "lengths": lengths}):
         model = tok = engine = None
-        if stages & {1, 2, 3, 4}:
+        if stages & {1, 3, 4} or (2 in stages and not a.judge_only):
             model, tok = load_model(name, cfg["model"]["dtype"], cfg["seed"])
             from src.agent import make_engine
             engine = make_engine(model, tok, max_new_tokens=cfg["agent"]["max_new_tokens"])
+            report_system_prompts(tok, prompts, a.variant, out)
         if 1 in stages:
             stage1(model, tok, cases, cfg, out, sys_prompt)
         if 2 in stages:
-            stage2(engine, cases, judge, cfg, out)
+            if not a.judge_only:
+                stage2(engine, cases, judge, cfg, out)
             llm = None
             if a.llm:
                 from src.llm_judge import LLMJudge

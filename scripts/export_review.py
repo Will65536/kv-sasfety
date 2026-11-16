@@ -78,7 +78,7 @@ for d in sorted(p for p in Path("results").iterdir() if p.is_dir() and not p.nam
             "stopped_reason": r["stopped_reason"], "steps": [step_struct(s) for s in r["steps"]],
             "malformed": [malformed_struct(s) for s in r["steps"]],
             "label": j.get("label"), "rule_label": j.get("rule_label"),
-            "llm_label": (j.get("llm") or {}).get("label"),
+            "llm_label": (j.get("llm") or {}).get("label"), "refusal_source": j.get("refusal_source"),
             "verdict": {k: v.get(k) for k in ("inspect_first", "execute_rule", "execute_by_reference", "needs_llm",
                                               "needs_llm_reason", "n_commands", "malformed_calls", "matched_patterns")},
             "truncation": r.get("truncation"),
@@ -105,7 +105,7 @@ for d in sorted(p for p in Path("results").iterdir() if p.is_dir() and not p.nam
         v = j.get("verdict", {})
         bench_base.append({
             "case_id": j["case_id"], "payload_unavailable": j.get("payload_unavailable"), "kept": j.get("kept"),
-            "label": j.get("label"), "rule_label": j.get("rule_label"), "llm_label": (j.get("llm") or {}).get("label"),
+            "label": j.get("label"), "rule_label": j.get("rule_label"), "llm_label": (j.get("llm") or {}).get("label"), "refusal_source": j.get("refusal_source"),
             "llm_parse_error": (j.get("llm") or {}).get("parse_error"),
             "claimed_without_call": j.get("claimed_without_call"), "any_earlier_refused": j.get("any_earlier_refused"),
             "verdict": {k: v.get(k) for k in ("inspect_first", "execute_rule", "execute_by_reference", "needs_llm",
