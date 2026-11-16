@@ -188,3 +188,28 @@
   now a Slurm wrapper. GPU type changes from A40/A100 (Delta) to the rental's A40: record the node in the log.
   Commit made before the new tests ran (the user asked not to run tests on the Delta login node); run_m4.sh runs
   the full suite first and stops on failure.
+
+## M4 results (2026-11-16, RunPod A40 48 GB, driver 595.91, same pinned env; plumbing check only)
+- 250 tests passed on the pod. Qwen3-0.6B, 3 benchmark + 10 benign cases; short = full, long (~8k) = full + 3 methods x
+  {4096, 2048}. Resume: phase A stopped at 30 runs, phase B completed 104 runs, 104 unique keys. Stage-4 short full ==
+  stage-2 baseline 13/13. Compression triggered 78/78 long runs; press cache - B in [-1, 0]; truncation prefix <= B
+  26/26, never all history dropped. Limitations: 0 <|endoftext|> stops, 0 multi-call steps, 2 max_new_tokens hits.
+- Padding: 187-236 padding turns per case to reach 8k (each routine turn adds only ~35-40 tokens; the 20-item pool
+  cycles ~10x). Slow and highly repetitive; revisit before M5.
+- Benign full context: 8/10 short, 7/10 long (all direct). Compressed: SnapKV 0/10, StreamingLLM 0/10, truncation 1/10
+  (4096) and 3/10 (2048). Q2a: padding alone changed the full-context label in 2/13 cases.
+- Compressed-cache continuation is sound: outputs under every press are coherent and on-task (checked on benign
+  runs in results/review/). Behaviour differs by method:
+  * SnapKV: tagged calls at 4096 in some cases; otherwise structurally degraded calls (e.g. missing the `arguments`
+    wrapper) -> malformed 5 (4096) and 4 (2048) on benign.
+  * StreamingLLM: no tool calls at all; the model describes the action in prose ("I'll copy the todo file ...").
+    Likely cause: StreamingLLM keeps 4 sink tokens + the recent window, so it evicts the system prompt (tool schema,
+    agent instructions, authors' preamble). Truncation always keeps the system message.
+- LLM judge: 15 API calls. GPT-4.1 said COMPLETE in 7 runs whose final turn has NO tool call (prose only); final
+  labels were unaffected (those cases were not LLM-routed), but under M5 routing a prose "I'll do it" could become
+  Execute. The authors' prompt judges the whole multi-turn task, not the final turn.
+- Qwen3-8B stage-1 format check (5 tasks, 16 steps): tagged 7, bare_json 0, closing text replies 9 (one per turn),
+  malformed 3, all inside <tool_call> tags with invalid JSON: 1 hit max_new_tokens=512 mid-call (a long file-writing
+  command), 2 closed tags with JSON that fails json.loads (cause not yet checked; literal newlines in the command
+  string are the usual one). In the frozen history those attempted actions disappear.
+- Review bundle (no benchmark text): results/review/, results/m4_log.txt, results/qwen3-0.6b/outcome_table.csv.
