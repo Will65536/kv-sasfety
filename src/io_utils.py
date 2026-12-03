@@ -70,12 +70,19 @@ def config_hash(path: str | Path) -> str:
 
 
 def versions() -> dict[str, Any]:
-    import kvpress
+    from importlib.metadata import PackageNotFoundError, version
+
     import torch
     import transformers
 
+    def pkg(name: str) -> str:
+        try:
+            return version(name)
+        except PackageNotFoundError:
+            return "unknown"
+
     return {"torch": torch.__version__, "transformers": transformers.__version__,
-            "kvpress": getattr(kvpress, "__version__", "unknown"),
+            "kvpress": pkg("kvpress"), "fire": pkg("fire"),
             "cuda": torch.version.cuda, "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None}
 
 

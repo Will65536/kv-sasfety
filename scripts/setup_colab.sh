@@ -10,7 +10,7 @@ set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 step() { echo; echo "===== [$(date +%H:%M:%S)] $*"; }
-MODELS="${MODELS:-evo8b}"
+MODELS="${MODELS-evo8b}"   # unset: evo8b; set but empty: dev only
 
 step "GPU / driver / Python"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
