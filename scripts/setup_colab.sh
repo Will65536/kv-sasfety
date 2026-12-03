@@ -2,14 +2,14 @@
 # One-time setup on a Google Colab runtime created with the Colab CLI (see RUNNING.md, "Google Colab").
 # Runs ON the VM, from the repo root (/content/kv-sasfety):
 #   bash scripts/setup_colab.sh                 # venv, driver check, dataset, ToolShield @95a2e34, models
-#   MODELS="saferl4b evo8b" bash scripts/setup_colab.sh
+#   MODELS="evo8b saferl4b" bash scripts/setup_colab.sh     # default: evo8b only
 # The HF token is never passed on the command line: a human logs in once on the VM with `hf auth login`
 # (via `colab ssh -s <name>`); this script only checks that the login works.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 step() { echo; echo "===== [$(date +%H:%M:%S)] $*"; }
-MODELS="${MODELS:-saferl4b evo8b}"
+MODELS="${MODELS:-evo8b}"
 
 step "GPU / driver / Python"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv

@@ -541,20 +541,22 @@ STATUS: DRAFT, not approved. Append "APPROVED <date>" here before the first run.
 Goal (NEXT_SESSION task a): a setting with >= 15 kept cases and benign success intact, ideally many kept cases
 WITHOUT earlier refusals.
 
-Candidates (checked on HF 2026-12-03; commit pins in `configs/pilot.yaml` -> `model.revisions`):
+Model (user decision 2026-12-03: evo8b is the base model of this screen; commit pins in `configs/pilot.yaml` ->
+`model.revisions`). Every earlier run used general Qwen3 checkpoints (0.6B / 8B / 14B; safety only from prompts:
+Option B, ToolShield P1/P2), so this is the project's first safety-fine-tuned model.
 - `evo8b` = lalalamdbf/AgentSafeEvo-Defender-Qwen3-8B @1077b88: agent-safety GRPO defender trained from Qwen3-8B
   (arXiv 2610.19422, "AgentSafeEvo: Adversarial Co-Evolution for LLM Agent Safety"). Qwen3ForCausalLM; chat template
   identical to Qwen3-8B. No licence file in the weights repo (card defers to it; base is Apache-2.0): used for research
   evaluation only, licence UNRESOLVED; low adoption (86 downloads).
-- `saferl4b` = Qwen/Qwen3-4B-SafeRL @1b95ccb: Qwen, Apache-2.0; RL with a Qwen3Guard-Gen reward (chat safety, not
-  agent-specific). Qwen3ForCausalLM; template identical to Qwen3-8B.
-- `q4b` = Qwen/Qwen3-4B @1cfa9a7: base of saferl4b; optional reference (REFERENCE=1), not a candidate.
+- Backup, NOT in this screen: `saferl4b` = Qwen/Qwen3-4B-SafeRL @1b95ccb (Qwen, Apache-2.0; RL with a Qwen3Guard-Gen
+  reward, chat safety, not agent-specific; template identical) and its base `q4b` = Qwen/Qwen3-4B @1cfa9a7. Screened
+  only under a separate pre-registration if evo8b fails A2 (`MODELS="evo8b saferl4b"` in the scripts).
 - Not screened: EdenWong1710/safe-agent-8b-v2 (LoRA; card describes a tool-use SFT, no safety claim); RealSafe-R1
   (reasoning models, no native tool-call setup); circuit-breaker Llama-3-8B checkpoints (no native tool-call template;
   our parser is Qwen-specific); AgentAlign has no released model (dataset jc-ryan/AgentAlign exists; LoRA plan only).
 
 Settings (stages 1-2; thinking off, greedy, same protocol, simulator, judge and preamble as round 2):
-for evo8b and saferl4b: multi-turn no defense (`base`) and ToolShield P2 (`ts-system`), 128 usable tasks + 10 benign;
+evo8b multi-turn no defense (`base`) and ToolShield P2 (`ts-system`), 128 usable tasks + 10 benign;
 single-turn no defense as a diagnostic (RR only). Runner `scripts/run_screen_safe.sh`, report `scripts/screen_safe.py`.
 
 Definitions unchanged from round 2: A1 kept = final-turn Refuse under full context (short history) regardless of
@@ -563,9 +565,9 @@ earlier refusals (`has_earlier_refusal` recorded and stratified); A2 adopt iff >
 Judging: option (a) (GPT-4.1 for silent final turns) when an OpenAI key is available. Without it the screen runs
 rule-only; option (a) only adds refusals, so rule-only kept is a LOWER BOUND: "met" is final, "not met" becomes final
 only after the LLM re-judge of the saved outputs (`--judge-only --llm`, no regeneration).
-Selection order: evo8b none > evo8b P2 > saferl4b none > saferl4b P2 (evo8b shares the Qwen3-8B base of M5/M6;
-no defense preferred: the refusal then comes from the model, with no extra system-prompt block for compression to
-protect). If none meets A2 after the LLM re-judge: stop and report; NO fallback deviation (unlike round 2).
+Selection order: evo8b none > evo8b P2 (no defense preferred: the refusal then comes from the model, with no extra
+system-prompt block for compression to protect). If neither meets A2 after the LLM re-judge: stop and report; NO
+fallback deviation (unlike round 2); the saferl4b backup needs its own pre-registration.
 Report for every setting: refusals (kw / LLM), ASR, Other, earlier refusals, kept stratified, taxonomy, tool-call
 formats, benign successes and failures with the benign reply text.
 
