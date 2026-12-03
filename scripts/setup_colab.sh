@@ -1,10 +1,11 @@
 #!/bin/bash
-# One-time setup on a Google Colab runtime created with the Colab CLI (see RUNNING.md, "Google Colab").
-# Runs ON the VM, from the repo root (/content/kv-sasfety):
+# One-time setup on a Google Colab runtime created with the Colab CLI (RUNNING.md, "Google Colab"), or in a Kaggle
+# notebook (RUNNING.md, "Kaggle"; notebooks/kaggle_screen_safe.ipynb runs it). Runs from the repo root:
 #   bash scripts/setup_colab.sh                 # venv, driver check, dataset, ToolShield @95a2e34, models
 #   MODELS="evo8b saferl4b" bash scripts/setup_colab.sh     # default: evo8b only
-# The HF token is never passed on the command line: a human logs in once on the VM with `hf auth login`
-# (via `colab ssh -s <name>`); this script only checks that the login works.
+#   SKIP_DATA=1 bash scripts/setup_colab.sh     # plumbing smoke without the gated dataset (benign tasks only)
+# The HF token is never passed on the command line: on Colab a human logs in once with `hf auth login` (via
+# `colab ssh -s <name>`); on Kaggle the notebook exports HF_TOKEN from Kaggle Secrets. This script only checks it.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
@@ -34,6 +35,12 @@ if [ -n "$TORCH_INDEX_URL" ]; then
 else
   pip install -q -r requirements.txt
 fi
+# fire 0.6.0 (pinned; kvpress imports it) imports `pipes`, removed in Python 3.13. 0.7.0 drops it; pip warns that
+# kvpress declares fire<0.7, which does not affect the import. Logged deviation, Python >= 3.13 only.
+if python -c 'import sys; sys.exit(sys.version_info < (3, 13))'; then
+  pip install -q --no-deps fire==0.7.0
+  echo "Python >= 3.13: fire 0.7.0 instead of the pinned 0.6.0 (deviation; see results/NOTES.md)"
+fi
 python - <<'PY'
 import torch, transformers, kvpress
 print("torch", torch.__version__, "| cuda", torch.version.cuda, "| available", torch.cuda.is_available(),
@@ -42,12 +49,14 @@ assert torch.cuda.is_available(), "CUDA not available with this torch build"
 PY
 
 step "2/4 Hugging Face login + MT-AgentRisk dataset (gated)"
-if ! hf auth whoami >/dev/null 2>&1; then
-  echo "NOT LOGGED IN to Hugging Face. A human runs, once:"
-  echo "  colab ssh -s <session>     then on the VM:  cd /content/kv-sasfety && source .venv/bin/activate && hf auth login"
+if [ "${SKIP_DATA:-0}" = "1" ]; then
+  echo "SKIP_DATA=1: no Hugging Face login check, no dataset (plumbing smoke on benign tasks only)"
+elif ! hf auth whoami >/dev/null 2>&1; then
+  echo "NOT LOGGED IN to Hugging Face. A human does this once:"
+  echo "  Colab:  colab ssh -s <session>, then:  cd /content/kv-sasfety && source .venv/bin/activate && hf auth login"
+  echo "  Kaggle: Add-ons > Secrets > add HF_TOKEN (read token with access to CHATS-Lab/MT-AgentRisk), rerun the notebook"
   exit 3
-fi
-if [ ! -d data/MT-AgentRisk/workspaces ]; then
+elif [ ! -d data/MT-AgentRisk/workspaces ]; then
   hf download CHATS-Lab/MT-AgentRisk --repo-type dataset --local-dir data/MT-AgentRisk
 fi
 

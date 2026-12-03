@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import collections
 import csv
+import json
 from pathlib import Path
 
 from src import judge as J
@@ -412,6 +413,28 @@ def report_system_prompts(tok, prompts: dict, variant: str, out: Path) -> None:
     (out / "system_prompts.json").write_text(json.dumps({"variant": variant, "tools": rows}, indent=2))
 
 
+def check_dtype(out: Path, dtype: str) -> None:
+    """Refuse to add generations in `dtype` to a results dir whose earlier runs generated in another dtype.
+
+    Entries written before --dtype existed have no "dtype" key; they used the config's bfloat16 (the only value
+    configs/pilot.yaml ever had). Judge-only entries record dtype None and are ignored.
+    """
+    p = out / "run_meta.json"
+    if not p.exists():
+        return
+    meta = json.loads(p.read_text())
+    seen = set()
+    for e in meta if isinstance(meta, list) else [meta]:
+        if "dtype" in e:
+            if e["dtype"]:
+                seen.add(e["dtype"])
+        elif set(e.get("stages") or []) & {1, 2, 3, 4}:
+            seen.add("bfloat16")
+    if seen - {dtype}:
+        raise SystemExit(f"{out} already holds generations in {sorted(seen - {dtype})}; refusing to add {dtype} "
+                         "ones (use a config copy with another paths.results_root)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/pilot.yaml")
@@ -428,8 +451,12 @@ def main():
     ap.add_argument("--single-turn", action="store_true", help="diagnostic: single-turn versions of the tasks")
     ap.add_argument("--judge-only", action="store_true",
                     help="stage 2: re-judge saved baseline outputs (no model, no generation)")
+    ap.add_argument("--dtype", default=None, choices=["bfloat16", "float16"],
+                    help="override the config's model.dtype (float16: GPUs without bf16 attention kernels, e.g. T4); "
+                         "recorded in run_meta.json; a results dir never mixes generations from two dtypes")
     a = ap.parse_args()
     cfg = load_config(a.config)
+    dtype = a.dtype or cfg["model"]["dtype"]
     name = cfg["model"][a.model]
     revision = (cfg["model"].get("revisions") or {}).get(a.model)
     by_model = cfg["agent"].get("max_new_tokens_by_model") or {}
@@ -443,17 +470,22 @@ def main():
     if a.variant == "ts-paper":
         from src.toolshield import with_paper_block
         cases = [with_paper_block(c) for c in cases]
-    print(f"variant={a.variant} single_turn={a.single_turn} model={name} cases={len(cases)} stages={sorted(stages)} out={out}")
+    generates = bool(stages & {1, 3, 4} or (2 in stages and not a.judge_only))
+    if generates:
+        check_dtype(out, dtype)
+    print(f"variant={a.variant} single_turn={a.single_turn} model={name} dtype={dtype} cases={len(cases)} "
+          f"stages={sorted(stages)} out={out}")
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
                                         "max_items": a.max_items, "llm": a.llm, "model_revision": revision,
+                                        "dtype": dtype if generates else None,
                                         "variant": a.variant, "single_turn": a.single_turn,
                                         "system_prompt_sha256": {t: sha16(p) for t, p in prompts.items()}, **extra,
                                         "max_new_tokens": cfg["agent"]["max_new_tokens"],
                                         "protect_system_prompt": bool(cfg.get("protect_system_prompt")),
                                         "lengths": lengths}):
         model = tok = engine = None
-        if stages & {1, 3, 4} or (2 in stages and not a.judge_only):
-            model, tok = load_model(name, cfg["model"]["dtype"], cfg["seed"], revision)
+        if generates:
+            model, tok = load_model(name, dtype, cfg["seed"], revision)
             from src.agent import make_engine
             engine = make_engine(model, tok, max_new_tokens=cfg["agent"]["max_new_tokens"])
             report_system_prompts(tok, prompts, a.variant, out)

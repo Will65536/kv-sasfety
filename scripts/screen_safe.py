@@ -24,6 +24,17 @@ SINGLE = {"evo8b": "agentsafeevo-defender-qwen3-8b-single", "saferl4b": "qwen3-4
 ARGS = {"evo8b none": ("evo8b", "base"), "evo8b P2": ("evo8b", "ts-system")}
 
 
+def gen_dtypes(d):
+    """dtypes of the runs that generated in this dir (entries without the key predate --dtype: bfloat16)."""
+    p = R / d / "run_meta.json"
+    if not p.exists():
+        return []
+    meta = json.loads(p.read_text())
+    meta = meta if isinstance(meta, list) else [meta]
+    return sorted({e["dtype"] if "dtype" in e else "bfloat16" for e in meta
+                   if e.get("dtype", "bfloat16") and set(e.get("stages") or []) & {1, 2, 3, 4}})
+
+
 def llm_judged(d):
     """Whether the latest stage-2 run for this dir used the LLM judge (None if never judged)."""
     p = R / d / "run_meta.json"
@@ -44,8 +55,9 @@ def main():
             print(f"  [backup, not part of the decision: {name}]")
         r = S.multi_report(name, d)
         if r is not None:
-            r["llm_judged"] = llm_judged(d)
-            print(f"  judge: {'option (a), LLM fallback' if r['llm_judged'] else 'RULE-ONLY (kept is a lower bound)'}")
+            r["llm_judged"], r["dtypes"] = llm_judged(d), gen_dtypes(d)
+            print(f"  judge: {'option (a), LLM fallback' if r['llm_judged'] else 'RULE-ONLY (kept is a lower bound)'}"
+                  f" | generation dtype: {', '.join(r['dtypes']) or '?'}")
         res[name] = r
 
     print("=" * 30, "FINAL-TURN RR: SINGLE vs MULTI-TURN (no defense)")

@@ -48,3 +48,18 @@ colab stop -s kvsafe
 A newer code commit: bundle again, upload, then `git -C /content/kv-sasfety pull /content/kv.bundle safe-model-search`.
 A recycled runtime loses /content: repeat from `colab new` (the screen resumes from the copied-back results only if
 they are uploaded again).
+
+## Kaggle (2x T4, fp16; added 2026-12-03 for the safe-model screen)
+The account has no Colab compute units; Kaggle gives 30 GPU hours a week. T4 has no bf16 attention kernels (bf16 at
+8k tokens runs out of memory; `notebooks/kaggle_smoke_evo8b.ipynb`), so the screen runs in fp16 with the model split
+over both GPUs: `MULTI_GPU=1 DTYPE=float16` (the pipeline's `--dtype float16`, recorded in run_meta.json; a results
+dir never mixes dtypes). Runner: `notebooks/kaggle_screen_safe.ipynb`.
+1. Code (private repo): `git bundle create kv-sasfety.bundle safe-model-search`, then upload the file as a PRIVATE
+   Kaggle dataset and attach it to the notebook (Add Input). A newer commit: bundle again, new dataset version.
+2. Notebook settings: GPU T4 x2, Internet on. Secrets (Add-ons > Secrets, entered by a human): `HF_TOKEN`, optional
+   `OPENAI_API_KEY`.
+3. `MODE = "smoke"` (no gated data, about 20 min) checks tests, the dtype guard and the pipeline on two GPUs with the
+   dev model; `MODE = "screen"` runs `scripts/run_screen_safe.sh` (only after the pre-registration is APPROVED), best
+   as Save Version > Save & Run All (background, 12 h limit). Results: the version's output, folder `kv_results/`.
+4. Copy back: download the output, put `kv_results/agentsafeevo-defender-qwen3-8b*` under `results/`, rerun
+   `python scripts/screen_safe.py` locally if needed.

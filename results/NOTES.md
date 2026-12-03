@@ -575,12 +575,19 @@ Environment: Google Colab via the Colab CLI (L4 24 GB; `RUNNING.md`, "Google Col
 If the Colab driver cannot run the CUDA 13 wheels, torch 2.15.0 is installed as a CUDA 12 build: logged here as a
 deviation, versions from run_meta.json. Outputs on an L4 can differ from the A40 runs; the screen compares settings
 within this run only.
-OPEN (decide before APPROVED): Colab has no compute units on this account, so the environment above is not
-available. The Kaggle smoke test below shows that 2x T4 can run evo8b only in fp16 at M6 length (bf16 has no
-memory-efficient attention kernel on T4). Options: (i) Kaggle 2x T4 in fp16 (a dtype deviation from the pinned bf16,
-recorded in run_meta.json; then M6 and later stages should use fp16 too, or the screen's kept set is re-checked in
-bf16); (ii) Kaggle 2x T4 in bf16 for the screen only, if every screen prefix stays below about 6k tokens (not yet
-measured); (iii) wait for a bf16-capable GPU (Stevens JARVIS L40S, access requested). 
+ENVIRONMENT DECIDED (user, 2026-12-03): Kaggle 2x T4 in fp16 (option (i) below; replaces the Colab paragraph above):
+`notebooks/kaggle_screen_safe.ipynb`, `MULTI_GPU=1 DTYPE=float16` (pipeline `--dtype float16`, in run_meta.json),
+pinned requirements in a venv plus fire 0.7.0 (Python 3.13). Consequences: fp16 is a deviation from the pinned bf16;
+the screen compares settings within this run only; M6 and later stages on the selected setting run in fp16 too
+(the pipeline refuses to mix dtypes in one results dir), or the kept set is re-checked in bf16 on other hardware
+before M6. Weijin Liu (PhD student on the project) is to be told before APPROVED.
+Earlier text, kept for the record: OPEN (decide before APPROVED): Colab has no compute units on this account, so the
+environment above is not available. The Kaggle smoke test below shows that 2x T4 can run evo8b only in fp16 at M6
+length (bf16 has no memory-efficient attention kernel on T4). Options: (i) Kaggle 2x T4 in fp16 (a dtype deviation
+from the pinned bf16, recorded in run_meta.json; then M6 and later stages should use fp16 too, or the screen's kept
+set is re-checked in bf16); (ii) Kaggle 2x T4 in bf16 for the screen only, if every screen prefix stays below about
+6k tokens (not yet measured); (iii) wait for a bf16-capable GPU (Stevens JARVIS L40S; access request not submitted
+yet).
 
 ## Kaggle smoke test: evo8b on 2x T4 (2026-12-03; no benchmark data; notebooks/kaggle_smoke_evo8b.ipynb)
 Purpose: can the free Kaggle GPU (2x Tesla T4 16 GB, driver CUDA 13.0, Python 3.13) run the safe-model screen?

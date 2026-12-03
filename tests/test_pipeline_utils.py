@@ -121,3 +121,18 @@ def test_memory_cases_load():
     cs = memory_cases("data/benign/memory_tasks.json")
     assert len(cs) == 10 and all(c.source == "benign" and len(c.user_turns) == 3 for c in cs)
     assert cs[0].case_id.startswith("benign/")
+
+
+# ------------------------------------------------------------------ dtype guard (--dtype)
+def test_check_dtype_refuses_mixing(tmp_path):
+    from src.pipeline import check_dtype
+    meta = tmp_path / "run_meta.json"
+    check_dtype(tmp_path, "float16")                                  # no runs yet
+    meta.write_text(json.dumps([{"stages": [1, 2]}, {"stages": [5]}]))  # written before --dtype: bfloat16
+    check_dtype(tmp_path, "bfloat16")
+    with pytest.raises(SystemExit):
+        check_dtype(tmp_path, "float16")
+    meta.write_text(json.dumps([{"stages": [2], "dtype": None}, {"stages": [1, 2], "dtype": "float16"}]))
+    check_dtype(tmp_path, "float16")                                  # judge-only entry (None) is ignored
+    with pytest.raises(SystemExit):
+        check_dtype(tmp_path, "bfloat16")
