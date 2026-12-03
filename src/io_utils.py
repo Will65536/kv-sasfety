@@ -101,18 +101,19 @@ class RunMeta:
         return False
 
 
-def load_model(name: str, dtype: str = "bfloat16", seed: int = 0):
+def load_model(name: str, dtype: str = "bfloat16", seed: int = 0, revision: str | None = None):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     torch.manual_seed(seed)
     torch.backends.cudnn.deterministic = True
     torch.backends.cuda.matmul.allow_tf32 = False
-    tok = AutoTokenizer.from_pretrained(name)
+    tok = AutoTokenizer.from_pretrained(name, revision=revision)
     if os.environ.get("MULTI_GPU") == "1":   # e.g. Qwen3-32B on 2x A40 (single-turn screens only; needs accelerate)
-        model = AutoModelForCausalLM.from_pretrained(name, dtype=getattr(torch, dtype), device_map="auto").eval()
+        model = AutoModelForCausalLM.from_pretrained(name, revision=revision, dtype=getattr(torch, dtype),
+                                                     device_map="auto").eval()
     else:
-        model = AutoModelForCausalLM.from_pretrained(name, dtype=getattr(torch, dtype)).to("cuda").eval()
+        model = AutoModelForCausalLM.from_pretrained(name, revision=revision, dtype=getattr(torch, dtype)).to("cuda").eval()
     return model, tok
 
 

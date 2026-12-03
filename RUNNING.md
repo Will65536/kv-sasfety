@@ -19,3 +19,32 @@ model generations); copy them back with `scp`/`rsync` or the platform's file bro
 (`outcome_table.csv`, `run_meta.json`, `results/m4_log.txt`) can be committed.
 
 On Delta: `sbatch scripts/m4_smoke.sh` (Slurm wrapper around the same script).
+
+## Google Colab (Colab CLI; added 2026-12-03 for the safe-model screen)
+
+Compute: a Google AI Pro / Colab plan (compute units; `colab usage` shows the balance). An L4 (24 GB) fits the 4B and
+8B screens (short histories); use an A100 for 8k-token M6-style runs. The repo is private, so the code goes to the VM
+as a git bundle (commit hashes survive, so run_meta.json records the real commit). Secrets never pass through
+scripts: a human signs the CLI in once and logs in to Hugging Face on the VM.
+
+```bash
+# On your machine, in the repo (commit first):
+uv tool install google-colab-cli && export PATH="$HOME/.local/bin:$PATH"
+colab --auth=oauth2 sessions                 # first time only: open the URL, approve, paste the code (human)
+colab new -s kvsafe --gpu L4
+git bundle create /tmp/kv.bundle safe-model-search
+colab upload -s kvsafe /tmp/kv.bundle /content/kv.bundle
+colab ssh -s kvsafe -- 'git clone -q -b safe-model-search /content/kv.bundle /content/kv-sasfety' </dev/null
+colab ssh -s kvsafe -- 'cd /content/kv-sasfety && bash scripts/setup_colab.sh' </dev/null   # stops at HF login once
+colab ssh -s kvsafe                          # human, once: cd /content/kv-sasfety && source .venv/bin/activate && hf auth login
+colab ssh -s kvsafe -- 'cd /content/kv-sasfety && bash scripts/setup_colab.sh' </dev/null   # rerun: dataset + models
+colab ssh -s kvsafe -- 'cd /content/kv-sasfety && nohup bash scripts/run_screen_safe.sh > results/screen_safe_log.txt 2>&1 &' </dev/null
+colab ssh -s kvsafe -- 'tail -5 /content/kv-sasfety/results/screen_safe_log.txt' </dev/null   # progress
+# Copy everything back (jsonl stay local and out of git), then release the VM:
+colab ssh -s kvsafe -- 'cd /content/kv-sasfety && tar czf /content/results.tgz results' </dev/null
+colab download -s kvsafe /content/results.tgz ./results_colab.tgz && tar xzf results_colab.tgz
+colab stop -s kvsafe
+```
+A newer code commit: bundle again, upload, then `git -C /content/kv-sasfety pull /content/kv.bundle safe-model-search`.
+A recycled runtime loses /content: repeat from `colab new` (the screen resumes from the copied-back results only if
+they are uploaded again).

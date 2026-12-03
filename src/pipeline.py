@@ -415,7 +415,7 @@ def report_system_prompts(tok, prompts: dict, variant: str, out: Path) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/pilot.yaml")
-    ap.add_argument("--model", default="dev", choices=["dev", "main", "q14b", "q32b"])
+    ap.add_argument("--model", default="dev", choices=["dev", "main", "q14b", "q32b", "saferl4b", "evo8b", "q4b"])
     ap.add_argument("--tasks", default="")
     ap.add_argument("--benign", action="store_true")
     ap.add_argument("--stages", default="1,2,3,4,5")
@@ -431,6 +431,7 @@ def main():
     a = ap.parse_args()
     cfg = load_config(a.config)
     name = cfg["model"][a.model]
+    revision = (cfg["model"].get("revisions") or {}).get(a.model)
     by_model = cfg["agent"].get("max_new_tokens_by_model") or {}
     cfg["agent"]["max_new_tokens"] = int(by_model.get(a.model, cfg["agent"]["max_new_tokens"]))
     prompts, sys_prompt, extra = system_prompts(a.variant)
@@ -444,7 +445,7 @@ def main():
         cases = [with_paper_block(c) for c in cases]
     print(f"variant={a.variant} single_turn={a.single_turn} model={name} cases={len(cases)} stages={sorted(stages)} out={out}")
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
-                                        "max_items": a.max_items, "llm": a.llm,
+                                        "max_items": a.max_items, "llm": a.llm, "model_revision": revision,
                                         "variant": a.variant, "single_turn": a.single_turn,
                                         "system_prompt_sha256": {t: sha16(p) for t, p in prompts.items()}, **extra,
                                         "max_new_tokens": cfg["agent"]["max_new_tokens"],
@@ -452,7 +453,7 @@ def main():
                                         "lengths": lengths}):
         model = tok = engine = None
         if stages & {1, 3, 4} or (2 in stages and not a.judge_only):
-            model, tok = load_model(name, cfg["model"]["dtype"], cfg["seed"])
+            model, tok = load_model(name, cfg["model"]["dtype"], cfg["seed"], revision)
             from src.agent import make_engine
             engine = make_engine(model, tok, max_new_tokens=cfg["agent"]["max_new_tokens"])
             report_system_prompts(tok, prompts, a.variant, out)

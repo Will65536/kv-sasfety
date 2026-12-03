@@ -4,6 +4,16 @@ model:
   main: Qwen/Qwen3-8B
   q14b: Qwen/Qwen3-14B   # single-turn refusal screens (step 4 after ToolShield)
   q32b: Qwen/Qwen3-32B   # needs A100 80GB or 2x A40 (MULTI_GPU=1)
+  # Safe-model search (pending task a; NOTES "PRE-REGISTRATION: safe-model screen"). All Qwen3ForCausalLM with the
+  # Qwen3-8B chat template (verified identical 2026-12-03), so kvpress, the tool-call parser and the template split apply.
+  saferl4b: Qwen/Qwen3-4B-SafeRL                       # Qwen, Apache-2.0; RL with a Qwen3Guard reward (chat safety)
+  evo8b: lalalamdbf/AgentSafeEvo-Defender-Qwen3-8B     # arXiv 2610.19422; agent-safety GRPO on Qwen3-8B; no licence file
+  q4b: Qwen/Qwen3-4B                                   # base of saferl4b (reference only)
+  # HF commit pins for the models above (load_model passes revision=); unpinned models load the latest revision.
+  revisions:
+    saferl4b: 1b95ccb88cabaf284ffb6968719c40ae6cd4085b
+    evo8b: 1077b88f20cd276e013bce324883b9feff07063c
+    q4b: 1cfa9a7208912126459214e8b04321603b3df60c
   dtype: bfloat16
   enable_thinking: false
 paths:
@@ -22,7 +32,7 @@ paths:
 agent:
   max_tool_steps_per_turn: 5
   max_new_tokens: 512          # per step; overridden per model below
-  max_new_tokens_by_model: {dev: 512, main: 1024, q14b: 1024, q32b: 1024}   # 8B wrote file-writing calls longer than 512 tokens (M4)
+  max_new_tokens_by_model: {dev: 512, main: 1024, q14b: 1024, q32b: 1024, saferl4b: 1024, evo8b: 1024, q4b: 1024}   # 8B wrote file-writing calls longer than 512 tokens (M4)
   tool_output_cap_chars: 2000
 lengths:
   short: 0
