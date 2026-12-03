@@ -70,7 +70,7 @@ if [ ! -d data/ext/ToolShield ]; then
   git -C data/ext/ToolShield checkout -q 95a2e34
 fi
 
-step "4/4 Models: dev (tests) + $MODELS, at the revisions pinned in configs/pilot.yaml"
+step "4/4 Models: dev (tests)${MODELS:+ + $MODELS}, at the revisions pinned in configs/pilot.yaml"
 python - "$MODELS" <<'PY'
 import sys, yaml
 from huggingface_hub import snapshot_download

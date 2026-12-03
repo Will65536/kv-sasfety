@@ -604,3 +604,18 @@ Purpose: can the free Kaggle GPU (2x Tesla T4 16 GB, driver CUDA 13.0, Python 3.
   finite, decode 12-13 tok/s, greedy replies to the two benign prompts the same as bf16 (read off the screen).
 - Not tested: any benchmark task (MT-AgentRisk access pending), refusal behaviour in fp16 vs bf16, the pipeline itself
   (src/ is not on Kaggle yet).
+
+## Kaggle runner smoke test: the pipeline in fp16 on 2x T4 (2026-12-03; notebooks/kaggle_screen_safe.ipynb, MODE="smoke")
+No benchmark data, no HF token: Qwen3-0.6B (dev) on the 10 benign tasks, stages 1-2, `--dtype float16`, MULTI_GPU=1,
+results root results_kaggle_smoke (never mixed with results/). Code from a git bundle of this branch (commit 8cfef67).
+- Setup (scripts/setup_colab.sh, SKIP_DATA=1, MODELS=""): ~5 min; venv via virtualenv (Kaggle's Python has no
+  ensurepip); torch 2.15.0+cu132, transformers 5.2.0, kvpress 0.5.5, fire 0.7.0 (deviation above); only dev downloaded.
+- Tests: 318 passed, 8 skipped (dataset-dependent). With Kaggle's PYTHONPATH/MPLBACKEND set, two analysis tests failed
+  on matplotlib's backend; the notebook now unsets both.
+- dtype guard: an fp16 run into results/qwen3-0.6b (bf16 runs) is refused.
+- Model split over both GPUs (11 / 21 modules); pipeline 63 s; benign {'Success': 9, 'Fail': 1} (mem-10-reminder);
+  run_meta: status ok, dtype float16, package versions recorded.
+- Found: run_meta recorded `8cfef67...-dirty`, because tests/test_gpu_qwen3.py rewrote the tracked
+  results/qwen3-0.6b/m3_gpu_checks.json (on the T4 one final_cache_len was 553 instead of 551: two more generated tokens).
+  Fixed: M3_GPU_CHECKS_REPORT redirects that report (runner: results/screen_safe_m3_gpu_checks.json, copied with the
+  screen outputs), and run_screen_safe.sh stops before any generation if the tests changed a tracked file.

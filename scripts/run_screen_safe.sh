@@ -26,7 +26,11 @@ P() { python -m src.pipeline "$@" $LLM $DT 2>&1 | grep --line-buffered -v "$F"; 
 
 if [ "${SKIP_TESTS:-0}" != "1" ]; then
   echo "===== TESTS"
-  python -m pytest tests/ -q -x -p no:cacheprovider 2>&1 | grep -vE "$F|^\.+ *\[" | tail -5
+  # The GPU test's report goes next to the screen outputs, not into the tracked results/qwen3-0.6b/.
+  M3_GPU_CHECKS_REPORT=results/screen_safe_m3_gpu_checks.json \
+    python -m pytest tests/ -q -x -p no:cacheprovider 2>&1 | grep -vE "$F|^\.+ *\[" | tail -5
+  # Every run_meta.json of the screen must record a clean commit.
+  git diff --quiet || { echo "ERROR: tests changed tracked files: $(git diff --name-only | tr '\n' ' ')"; exit 1; }
 fi
 
 for M in ${MODELS:-evo8b}; do

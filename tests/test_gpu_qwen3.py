@@ -2,9 +2,12 @@
 
 Skipped without CUDA. Conversation content is synthetic and benign. Run with `-s` to see the report lines; the
 chunked-vs-single-shot comparison is reported (warning + results/qwen3-0.6b/m3_gpu_checks.json), not asserted,
-because bf16 prefill in two chunks can differ numerically from one pass.
+because bf16 prefill in two chunks can differ numerically from one pass. M3_GPU_CHECKS_REPORT redirects the report
+(scripts/run_screen_safe.sh and the Kaggle notebook do, so test runs before a screen leave tracked files untouched and
+run_meta.json records a clean commit).
 """
 import json
+import os
 import warnings
 from pathlib import Path
 
@@ -21,7 +24,7 @@ from src import agent  # noqa: E402
 from src.compress import make_press  # noqa: E402
 
 MODEL = "Qwen/Qwen3-0.6B"
-REPORT = Path("results/qwen3-0.6b/m3_gpu_checks.json")
+REPORT = Path(os.environ.get("M3_GPU_CHECKS_REPORT", "results/qwen3-0.6b/m3_gpu_checks.json"))
 MAX_NEW = 64
 
 
