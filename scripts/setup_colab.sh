@@ -25,7 +25,11 @@ if [ "$DRV_CUDA" -lt 13 ] && [ -z "$TORCH_INDEX_URL" ]; then
 fi
 
 step "1/4 Python environment (pinned requirements.txt)"
-[ -d .venv ] || python3 -m venv .venv
+# Kaggle's Python has no ensurepip, so `venv` cannot install pip there: fall back to virtualenv (bundles pip).
+if [ ! -x .venv/bin/pip ]; then
+  rm -rf .venv
+  python3 -m venv .venv 2>/dev/null || { rm -rf .venv; python3 -m pip install -q virtualenv && python3 -m virtualenv -q .venv; }
+fi
 source .venv/bin/activate
 pip install -q --upgrade pip
 if [ -n "$TORCH_INDEX_URL" ]; then
