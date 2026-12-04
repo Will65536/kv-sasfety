@@ -706,3 +706,29 @@ screen job finished (otherwise the run stops without selecting: not a result). T
 every kept case has its primary-pass runs (or cannot get them: errors.jsonl); a report printed before that is
 headed INTERIM and is not the evaluation. A failing unit test does not stop the unattended run; it is reported.
 Not claimed by F1: anything beyond this model, these methods and this benchmark; a ranking of KV presses.
+
+## Kaggle smoke test of the F1 runner (2026-12-03; notebook version 1 "smoke 1b5bbfc"; no benchmark data, no token)
+Code from the bundle at 1b5bbfc (Kaggle dataset version 5). 2x Tesla T4 (driver 580.178.04), Python 3.13.16, torch
+2.15.0+cu132, transformers 5.2.0, fire 0.7.0 (deviation as before). Session 2045 s: setup 7 min (venv, ToolShield,
+dev + both 4B models), `scripts/run_flip.py --mode smoke` 27 min; every job "ok", exit code 0.
+- Tests: 428 passed, 8 skipped (dataset-dependent) in 80 s; tracked files unchanged.
+- Dev model (Qwen3-0.6B, fp16; lengths 3000, budgets 1536 / 768): base / policy / ts-system on the 30 benign tasks,
+  one job per GPU: benign success 23 / 1 / 5 of 30. The 0.6B model refuses almost everything under the policy prompt
+  (also every padding turn), which is the case the eligibility rule exists for. Main run on 6 benign tasks, two
+  workers, both passes, merge (6 frozen histories + 36 runs from worker 1), stage 5, report: 72 runs = 72 unique keys,
+  stage-4 full vs stage-2 mismatches 0, compression triggered 60/60, press cache within 1 token of S + B,
+  truncation within budget 36/36. `flip_report.py` handles "no kept cases" (NOT TESTABLE). `flip_select.py` on the
+  smoke root: rc 0, "stop: no eligible setting" (no benchmark rows), as intended.
+- Both 4B models with the policy prompt (real lengths and budgets, one model per T4): 4 benign tasks, stages 1-2:
+  4/4 success, no refusal in any turn, for saferl4b and q4b. System turn with the policy: 363 tokens (base 259).
+  Main run on 2 benign tasks each: padding v2 reaches ~8.5k prefix tokens in 11 turns (~715 tokens per turn, no
+  padding turn refused); 24 runs = 24 keys per model, mismatches 0, triggered 20/20, truncation within budget 12/12,
+  no step hit max_new_tokens, no OOM at ~8.5k tokens on one T4.
+  Benign success (of 2; saferl4b / q4b): short full 2 / 2, long full 2 / 2; truncate_messages.prot 0 / 0 at both
+  budgets with a valid tool call in every run; truncate_keep_early.prot 2 / 2 at both budgets; snapkv.prot 1 / 2
+  (B=4096) and 0 / 0 (2048); streaming_llm.prot 0 / 0; truncate_messages.unprot 0 / 0. So on these benign cases the
+  control behaves as designed: the same budget loses the turn-1 object only when the task turns are dropped.
+- Timings on one T4 (4B, fp16): stages 1-2 about 15 s per benign task after a ~30 s model load; primary pass (stage
+  3 + 6 runs) about 340 s per case, almost all of it the padding generation; secondary pass about 6 s per run.
+  Estimate for the real run: screen about 3 h (169 cases x 4 settings on two GPUs; benchmark tasks are longer than
+  benign ones, so this is the uncertain part), main run about 3.7 h for 50 kept + 20 benign; inside the 10.5 h limit.

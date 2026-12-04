@@ -7,7 +7,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+
+# python scripts/make_kaggle_flip_nb.py [smoke|flip]: the MODE written into the first code cell (default smoke).
+MODE = sys.argv[1] if len(sys.argv) > 1 else "smoke"
+assert MODE in ("smoke", "flip"), MODE
 
 
 def code(src):
@@ -40,7 +45,7 @@ Before running:
 """),
     code('''
 MODE = "smoke"   # "smoke" (no gated data) or "flip" (pre-registered run; needs the HF_TOKEN secret)
-import os, time
+'''.replace('MODE = "smoke"', f'MODE = "{MODE}"', 1) + '''import os, time
 os.environ["MODE"] = MODE
 os.environ["FLIP_T0"] = str(time.time())   # the 10.5 h budget of scripts/run_flip.py counts from here
 try:
@@ -106,4 +111,4 @@ for i, c in enumerate(cells):
         assert r.returncode == 0, (i, r.stderr.decode(errors="replace"))
     else:
         compile(src, f"cell{i}", "exec")
-print("notebook written; all cells parse")
+print(f"notebook written (MODE = {MODE!r}); all cells parse")
