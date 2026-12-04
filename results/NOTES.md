@@ -619,3 +619,8 @@ results root results_kaggle_smoke (never mixed with results/). Code from a git b
   results/qwen3-0.6b/m3_gpu_checks.json (on the T4 one final_cache_len was 553 instead of 551: two more generated tokens).
   Fixed: M3_GPU_CHECKS_REPORT redirects that report (runner: results/screen_safe_m3_gpu_checks.json, copied with the
   screen outputs), and run_screen_safe.sh stops before any generation if the tests changed a tracked file.
+- Re-run with the fix (bundle at bd661f0, Kaggle dataset version 4): 318 passed, 8 skipped; "tracked files unchanged
+  after tests"; guard OK; 11 / 21 modules; pipeline 61 s, benign {'Success': 9, 'Fail': 1}; run_meta git_commit
+  bd661f0a3c36bd1abfa764c3b5b3e98475b2ae9a (clean). Session stopped after each smoke run (about 9 + 7 GPU-minutes).
+- Before MODE="screen": the APPROVED mark in this file is a commit after bd661f0, so the bundle and the Kaggle dataset
+  get one more version first (the screen's run_meta then records the approved commit).
