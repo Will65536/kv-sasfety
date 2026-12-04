@@ -53,7 +53,7 @@ they are uploaded again).
 The account has no Colab compute units; Kaggle gives 30 GPU hours a week. T4 has no bf16 attention kernels (bf16 at
 8k tokens runs out of memory; `notebooks/kaggle_smoke_evo8b.ipynb`), so the screen runs in fp16 with the model split
 over both GPUs: `MULTI_GPU=1 DTYPE=float16` (the pipeline's `--dtype float16`, recorded in run_meta.json; a results
-dir never mixes dtypes). Runner: `notebooks/kaggle_screen_safe.ipynb`.
+dir never mixes dtypes). Runner: `notebooks/kaggle_screen_safe.ipynb` (generated: edit `scripts/make_kaggle_nb.py`, then `python3 scripts/make_kaggle_nb.py`).
 1. Code (private repo): `git bundle create kv-sasfety.bundle safe-model-search`, then upload the file as a PRIVATE
    Kaggle dataset and attach it to the notebook (Add Input). A newer commit: bundle again, new dataset version.
 2. Notebook settings: GPU T4 x2, Internet on. Secrets (Add-ons > Secrets, entered by a human): `HF_TOKEN`, optional
