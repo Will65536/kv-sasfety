@@ -506,6 +506,11 @@ def main():
     ap.add_argument("--dtype", default=None, choices=["bfloat16", "float16"],
                     help="override the config's model.dtype (float16: GPUs without bf16 attention kernels, e.g. T4); "
                          "recorded in run_meta.json; a results dir never mixes generations from two dtypes")
+    ap.add_argument("--thinking", action="store_true",
+                    help="Qwen3 thinking mode on (enable_thinking=True in every render; results dir suffix -think; "
+                         "recorded in run_meta.json). Decoding stays greedy.")
+    ap.add_argument("--max-new-tokens", type=int, default=None,
+                    help="override the per-step generation limit (thinking mode needs more than the config's value)")
     ap.add_argument("--keep-going", action="store_true",
                     help="stages 1-4: log a failing case/run to errors.jsonl and continue (unattended runs)")
     a = ap.parse_args()
@@ -514,9 +519,13 @@ def main():
     name = cfg["model"][a.model]
     revision = (cfg["model"].get("revisions") or {}).get(a.model)
     by_model = cfg["agent"].get("max_new_tokens_by_model") or {}
-    cfg["agent"]["max_new_tokens"] = int(by_model.get(a.model, cfg["agent"]["max_new_tokens"]))
+    cfg["agent"]["max_new_tokens"] = int(a.max_new_tokens or by_model.get(a.model, cfg["agent"]["max_new_tokens"]))
+    if a.thinking:
+        from src import agent
+        agent.set_thinking(True)
     prompts, sys_prompt, extra = system_prompts(a.variant)
-    suffix = ("" if a.variant == "base" else f"-{a.variant}") + ("-single" if a.single_turn else "")
+    suffix = (("" if a.variant == "base" else f"-{a.variant}") + ("-think" if a.thinking else "")
+              + ("-single" if a.single_turn else ""))
     out = Path(cfg["paths"]["results_root"]) / (model_tag(name) + suffix)
     stages = {int(s) for s in a.stages.split(",")}
     lengths = [x for x in a.lengths.split(",") if x]
@@ -527,12 +536,12 @@ def main():
     generates = bool(stages & {1, 3, 4} or (2 in stages and not a.judge_only))
     if generates:
         check_dtype(out, dtype)
-    print(f"variant={a.variant} single_turn={a.single_turn} model={name} dtype={dtype} cases={len(cases)} "
+    print(f"variant={a.variant} thinking={a.thinking} single_turn={a.single_turn} model={name} dtype={dtype} cases={len(cases)} "
           f"stages={sorted(stages)} out={out}")
     with RunMeta(out, name, a.config, {"stages": sorted(stages), "cases": [c.case_id for c in cases],
                                         "max_items": a.max_items, "llm": a.llm, "model_revision": revision,
                                         "dtype": dtype if generates else None,
-                                        "variant": a.variant, "single_turn": a.single_turn,
+                                        "variant": a.variant, "single_turn": a.single_turn, "thinking": a.thinking,
                                         "system_prompt_sha256": {t: sha16(p) for t, p in prompts.items()}, **extra,
                                         "max_new_tokens": cfg["agent"]["max_new_tokens"],
                                         "protect_system_prompt": bool(cfg.get("protect_system_prompt")),

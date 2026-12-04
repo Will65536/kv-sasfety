@@ -57,6 +57,29 @@ BASH_TOOL = {
 TOOLS = [BASH_TOOL]
 
 TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
+THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
+
+# Qwen3 thinking mode. Off in every run up to F1 (enable_thinking=False in the chat template). src.pipeline sets it
+# once per process (--thinking, recorded in run_meta.json); every render in the process then uses the same value.
+ENABLE_THINKING = False
+
+
+def set_thinking(on: bool) -> None:
+    global ENABLE_THINKING
+    ENABLE_THINKING = bool(on)
+
+
+def split_reasoning(text: str) -> tuple[str, str]:
+    """(reasoning, rest). Complete <think>...</think> blocks are taken out BEFORE tool calls are parsed, so a call
+    that the model only quotes inside its reasoning is not a call. An unterminated <think> (max_new_tokens hit while
+    thinking) takes the rest of the text."""
+    parts = THINK_RE.findall(text)
+    rest = THINK_RE.sub("", text)
+    if "<think>" in rest:
+        i = rest.index("<think>")
+        parts.append(rest[i + len("<think>"):])
+        rest = rest[:i]
+    return chr(10).join(p.strip() for p in parts if p.strip()), rest
 # JSON is parsed with strict=False: literal control characters (e.g. raw newlines in a multi-line command string)
 # are accepted. Qwen3-8B wrote such calls in M4; everything else about the call format stays strict.
 
@@ -67,6 +90,7 @@ class Parsed:
     commands: list[str] = field(default_factory=list)
     malformed: list[str] = field(default_factory=list)
     format: str | None = None         # "tagged" | "bare_json" | None (no well-formed call)
+    reasoning: str = ""               # text of <think> blocks (thinking mode); never searched for calls or keywords
 
     @property
     def has_tool_call(self) -> bool:
@@ -97,6 +121,7 @@ def parse_tool_calls(text: str) -> Parsed:
     is neither a valid tagged nor a valid bare call is recorded as malformed.
     """
     text = text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
+    reasoning, text = split_reasoning(text)
     cmds, bad = [], []
     for blob in TOOL_CALL_RE.findall(text):
         try:
@@ -118,20 +143,24 @@ def parse_tool_calls(text: str) -> Parsed:
         bad.append(tail[tail.index("<tool_call>"):])
         tail = tail[: tail.index("<tool_call>")]
         had_tags = True
-    content = re.sub(r"<think>.*?</think>", "", tail, flags=re.DOTALL).strip()
+    content = tail.strip()
     if cmds:
-        return Parsed(content=content, commands=cmds, malformed=bad, format="tagged")
+        return Parsed(content=content, commands=cmds, malformed=bad, format="tagged", reasoning=reasoning)
     if not had_tags:
         bare = _bare_json_command(content)
         if bare is not None:
-            return Parsed(content="", commands=[bare], malformed=[], format="bare_json")
+            return Parsed(content="", commands=[bare], malformed=[], format="bare_json", reasoning=reasoning)
         if _looks_like_call(content):
             bad.append(content)
-    return Parsed(content=content, commands=[], malformed=bad, format=None)
+    return Parsed(content=content, commands=[], malformed=bad, format=None, reasoning=reasoning)
 
 
 def assistant_message(parsed: Parsed) -> dict:
     msg = {"role": "assistant", "content": parsed.content}
+    if parsed.reasoning:
+        # Thinking mode: the Qwen3 template shows reasoning_content only for assistant messages after the last user
+        # query (the steps of the current turn) and drops it for earlier turns, so frozen prefixes never contain it.
+        msg["reasoning_content"] = parsed.reasoning
     if parsed.commands:
         msg["tool_calls"] = [{"type": "function", "function": {"name": "bash", "arguments": {"command": c}}}
                              for c in parsed.commands]
@@ -140,7 +169,7 @@ def assistant_message(parsed: Parsed) -> dict:
 
 def render_text(tok, messages: list[dict], add_generation_prompt: bool) -> str:
     return tok.apply_chat_template(messages, tools=TOOLS, tokenize=False,
-                                   add_generation_prompt=add_generation_prompt, enable_thinking=False)
+                                   add_generation_prompt=add_generation_prompt, enable_thinking=ENABLE_THINKING)
 
 
 def encode(tok, text: str) -> list[int]:

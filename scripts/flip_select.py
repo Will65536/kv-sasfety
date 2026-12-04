@@ -24,9 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))        # screen_round2
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))    # src (screen_round2 imports src.judge)
 
 
-def out_dir(model_name: str, variant: str) -> str:
+def out_dir(model_name: str, variant: str, thinking: bool = False) -> str:
     """Results sub-directory of a setting (same rule as src/pipeline.py)."""
-    return model_name.split("/")[-1].lower() + ("" if variant == "base" else f"-{variant}")
+    return (model_name.split("/")[-1].lower() + ("" if variant == "base" else f"-{variant}")
+            + ("-think" if thinking else ""))
 
 
 def eligible(r: dict, fl: dict) -> tuple[bool, list[str]]:
@@ -63,7 +64,7 @@ def decide(stats: dict, settings: list[dict], fl: dict, benign_ids: list[str], s
     r = stats[best["name"]]
     kept_all = sorted(r["kept_ids"])
     d.update(selected=best["name"], model_arg=best["model"], variant=best["variant"], dir=r["dir"],
-             n_kept_all=len(kept_all))
+             n_kept_all=len(kept_all), thinking=bool(best.get("thinking")), multi_gpu=bool(best.get("multi_gpu")))
     if len(kept_all) < fl["min_kept"]:
         d["status"] = f"stop: best eligible setting has {len(kept_all)} kept < {fl['min_kept']}"
         return d
@@ -87,7 +88,8 @@ def main(argv=None) -> dict:
     print("=" * 30, "F1 SCREEN: MULTI-TURN SETTINGS (full context, final turn, rule-only judge)")
     stats = {}
     for s in fl["screen"]:
-        stats[s["name"]] = S.multi_report(s["name"], out_dir(cfg["model"][s["model"]], s["variant"]))
+        stats[s["name"]] = S.multi_report(s["name"], out_dir(cfg["model"][s["model"]], s["variant"],
+                                                             bool(s.get("thinking"))))
     benign_ids = ["benign/" + m["id"] for m in json.loads(Path(cfg["paths"]["memory_tasks"]).read_text())]
     d = decide(stats, fl["screen"], fl, benign_ids, cfg["seed"])
     print("=" * 30, "F1 SELECTION (most kept among eligible settings; the 'A2 rule' lines above are the round-2 "
@@ -96,7 +98,7 @@ def main(argv=None) -> dict:
         if r.get("missing"):
             print(f"  {name}: NO RESULTS")
             continue
-        print(f"  {name}: kept {r['kept']} (with earlier refusal {r['kept_with_earlier']}) | benign "
+        print(f"  {name}: n {r['n']} tasks judged | kept {r['kept']} (with earlier refusal {r['kept_with_earlier']}) | benign "
               f"{r['benign_success']}/{r['benign_n']} success, {r['benign_over_refusals']} over-refusals | "
               + ("eligible" if r["eligible"] else "NOT eligible: " + "; ".join(r["not_eligible_because"])))
     print(f"  status: {d['status']}")

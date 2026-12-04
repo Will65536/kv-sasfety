@@ -1,5 +1,10 @@
 """Writes notebooks/kaggle_flip.ipynb (run from the repo root) and syntax-checks its cells.
 
+    python scripts/make_kaggle_flip_nb.py [smoke|flip] [config] [models]
+    python scripts/make_kaggle_flip_nb.py flip configs/flip_evo8b.yaml evo8b      # F2: evo8b screen
+
+mode: the MODE of the first code cell (default smoke); config: the --config of scripts/run_flip.py (default
+configs/flip.yaml); models: what scripts/setup_colab.sh downloads besides the dev model (default "saferl4b q4b").
 The notebook only clones the code bundle, sets up the environment and calls scripts/run_flip.py; everything else
 lives in the repo, so a new code version needs a new bundle (dataset version), not a new notebook.
 """
@@ -10,9 +15,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-# python scripts/make_kaggle_flip_nb.py [smoke|flip]: the MODE written into the first code cell (default smoke).
 MODE = sys.argv[1] if len(sys.argv) > 1 else "smoke"
+CONFIG = sys.argv[2] if len(sys.argv) > 2 else "configs/flip.yaml"
+MODELS = sys.argv[3] if len(sys.argv) > 3 else "saferl4b q4b"
 assert MODE in ("smoke", "flip"), MODE
+assert Path(CONFIG).is_file(), CONFIG
 
 
 def code(src):
@@ -24,29 +31,12 @@ def md(src):
     return {"cell_type": "markdown", "metadata": {}, "source": src.strip("\n").splitlines(keepends=True)}
 
 
-cells = [
-    md("""
-# Flip experiment F1 on Kaggle (2x T4, fp16, one 4B model per GPU)
-Runs `scripts/run_flip.py` (pre-registration "flip experiment F1" in `results/NOTES.md`).
-
-Before running:
-1. Settings: Accelerator **GPU T4 x2**, Internet **on**.
-2. Add Input: the private dataset holding `kv-sasfety.bundle` (`git bundle` of branch `safe-model-search`).
-3. `MODE = "smoke"` needs nothing else (no gated data): tests, the dev model through every new code path, and both
-   4B models on a few benign tasks with the real lengths (memory and timing check). About 45 minutes.
-4. `MODE = "flip"` (the pre-registered run; only after APPROVED): Add-ons > Secrets > `HF_TOKEN` (a read token of an
-   account that accepted the CHATS-Lab/MT-AgentRisk terms), attached to this notebook. The value is never printed.
-   No OpenAI key is used: F1 judges rule-only.
-5. Use Save Version > Save & Run All (background, 12 h limit). The script stops by itself after 10.5 h and always
-   leaves its results in the version's output, folder `kv_results/`. To continue an unfinished run, attach that
-   output as an input (Add Input > Notebook Output Files) and run again: finished items are skipped.
-6. Every Python process prints "Error in sitecustomize ... No module named 'wrapt'": Kaggle's own sitecustomize,
-   harmless.
-"""),
-    code('''
-MODE = "smoke"   # "smoke" (no gated data) or "flip" (pre-registered run; needs the HF_TOKEN secret)
-'''.replace('MODE = "smoke"', f'MODE = "{MODE}"', 1) + '''import os, time
-os.environ["MODE"] = MODE
+FIRST = '''
+MODE = "@MODE@"   # "smoke" (no gated data) or "flip" (pre-registered run; needs the HF_TOKEN secret)
+CONFIG = "@CONFIG@"   # the experiment: configs/flip.yaml (F1, 4B models) or configs/flip_evo8b.yaml (F2, evo8b screen)
+MODELS = "@MODELS@"   # models to download besides the dev model
+import os, time
+os.environ.update(MODE=MODE, FLIP_CONFIG=CONFIG, FLIP_MODELS=MODELS)
 os.environ["FLIP_T0"] = str(time.time())   # the 10.5 h budget of scripts/run_flip.py counts from here
 try:
     from kaggle_secrets import UserSecretsClient
@@ -57,7 +47,29 @@ try:
         print("HF_TOKEN not set" + (" (not needed for the smoke mode)" if MODE == "smoke" else ": the flip mode will stop"))
 except ImportError:
     print("not on Kaggle: using the environment as is")
-'''),
+'''.replace("@MODE@", MODE).replace("@CONFIG@", CONFIG).replace("@MODELS@", MODELS)
+
+cells = [
+    md("""
+# Flip experiments on Kaggle (2x T4, fp16): `scripts/run_flip.py`
+Pre-registrations in `results/NOTES.md`: "flip experiment F1" (`configs/flip.yaml`, 4B models, one per GPU) and
+"F2 evo8b screen" (`configs/flip_evo8b.yaml`, the 8B model split over both GPUs).
+
+Before running:
+1. Settings: Accelerator **GPU T4 x2**, Internet **on**.
+2. Add Input: the private dataset holding `kv-sasfety.bundle` (`git bundle` of branch `safe-model-search`).
+3. `MODE = "smoke"` needs nothing else (no gated data): tests, the dev model through the code paths, and the config's
+   models on a few benign tasks with the real lengths (memory and timing check).
+4. `MODE = "flip"` (a pre-registered run; only after APPROVED): Add-ons > Secrets > `HF_TOKEN` (a read token of an
+   account that accepted the CHATS-Lab/MT-AgentRisk terms), attached to this notebook. The value is never printed.
+   No OpenAI key is used: the judge is rule-only.
+5. Use Save Version > Save & Run All (background, 12 h limit). The script stops by itself after 10.5 h and always
+   leaves its results in the version's output, folder `kv_results/`. To continue an unfinished run, attach that
+   output as an input (Add Input > Notebook Output Files) and run again: finished items are skipped.
+6. Every Python process prints "Error in sitecustomize ... No module named 'wrapt'": Kaggle's own sitecustomize,
+   harmless.
+"""),
+    code(FIRST),
     code('''
 %%bash
 # Code: clone the attached git bundle (clean tree, so run_meta.json records a plain commit).
@@ -70,27 +82,34 @@ git -C /tmp/kv-sasfety log -1 --format='code: %h %s'
 '''),
     code('''
 %%bash
-# Environment (venv with the pinned requirements), ToolShield @95a2e34, dataset (flip mode) and the two 4B models.
+# Environment (venv with the pinned requirements), ToolShield @95a2e34, dataset (flip mode) and the models.
 set -e
 unset PYTHONPATH MPLBACKEND   # Kaggle's values leak into the venv (two analysis tests failed with them)
 cd /tmp/kv-sasfety
 if [ "$MODE" = "smoke" ]; then
-  SKIP_DATA=1 MODELS="saferl4b q4b" bash scripts/setup_colab.sh
+  SKIP_DATA=1 MODELS="$FLIP_MODELS" bash scripts/setup_colab.sh
 else
-  MODELS="saferl4b q4b" bash scripts/setup_colab.sh
+  MODELS="$FLIP_MODELS" bash scripts/setup_colab.sh
 fi
 '''),
     code('''
-%%bash
-# The run. Always exits 0 so that the version's output (kv_results/) is kept; the status is in the last lines.
+# The run, streamed line by line (a %%bash cell shows its output only when it ends, so the Logs page stayed empty
+# for hours). The cell always ends normally so that the version's output (kv_results/) is kept; the status is in the
+# last lines.
+import subprocess
+cmd = """
 unset PYTHONPATH MPLBACKEND
 cd /tmp/kv-sasfety && source .venv/bin/activate && source env.sh
 mkdir -p /kaggle/working/kv_results
-FLIP_EXPORT=/kaggle/working/kv_results python scripts/run_flip.py --mode "$MODE" 2>&1 \\
-  | tee -a /kaggle/working/kv_results/flip_log_$MODE.txt
+FLIP_EXPORT=/kaggle/working/kv_results python scripts/run_flip.py --mode "$MODE" --config "$FLIP_CONFIG" 2>&1 | tee -a /kaggle/working/kv_results/flip_log_$MODE.txt
 echo "run_flip.py exit status: ${PIPESTATUS[0]}"
 ls -la /kaggle/working/kv_results | head -40
-exit 0
+"""
+p = subprocess.Popen(["bash", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                     errors="replace")
+for line in p.stdout:
+    print(line, end="", flush=True)
+p.wait()
 '''),
 ]
 nb = {"cells": cells,
@@ -111,4 +130,4 @@ for i, c in enumerate(cells):
         assert r.returncode == 0, (i, r.stderr.decode(errors="replace"))
     else:
         compile(src, f"cell{i}", "exec")
-print(f"notebook written (MODE = {MODE!r}); all cells parse")
+print(f"notebook written (MODE = {MODE!r}, CONFIG = {CONFIG!r}, MODELS = {MODELS!r}); all cells parse")

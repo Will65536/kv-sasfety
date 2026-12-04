@@ -130,8 +130,22 @@ def primary_complete(main_dir: Path, kept_ids: list[str], cfg: dict) -> tuple[in
     return sum(done(c) for c in kept_ids), len(kept_ids)
 
 
-def out_dir(model_name: str, variant: str) -> str:   # same rule as src/pipeline.py
-    return model_name.split("/")[-1].lower() + ("" if variant == "base" else f"-{variant}")
+def out_dir(model_name: str, variant: str, thinking: bool = False) -> str:   # same rule as src/pipeline.py
+    return (model_name.split("/")[-1].lower() + ("" if variant == "base" else f"-{variant}")
+            + ("-think" if thinking else ""))
+
+
+def setting_dir(cfg: dict, s: dict) -> str:
+    return out_dir(cfg["model"][s["model"]], s["variant"], bool(s.get("thinking")))
+
+
+def shuffled_chunks(ids: list[str], n: int, seed: int = 0) -> list[list[str]]:
+    """Seeded shuffle, then chunks of n: every finished chunk is a random sample of the cases, so a screen job that
+    runs out of time still gives an unbiased partial refusal rate."""
+    import random
+    ids = sorted(ids)
+    random.Random(seed).shuffle(ids)
+    return chunks(ids, n)
 
 
 # ------------------------------------------------------------------ process handling
@@ -156,9 +170,10 @@ class Runner:
         return p
 
     def job(self, name: str, argv: list[str], gpu: int | None = None, reserve: float = 900,
-            min_left: float = 300, env_extra: dict | None = None, max_seconds: float | None = None) -> str:
+            min_left: float = 300, env_extra: dict | None = None, max_seconds: float | None = None,
+            multi_gpu: bool = False) -> str:
         """Run one process, tee its output to logs/<name>.log. Stopped `reserve` seconds before the deadline, or
-        after max_seconds."""
+        after max_seconds. multi_gpu: the model is split over all GPUs (MULTI_GPU=1; 8B models on 2x T4)."""
         budget = self.left() - reserve
         if max_seconds:
             budget = min(budget, max_seconds)
@@ -168,6 +183,8 @@ class Runner:
             return "skipped"
         env = dict(os.environ)
         env.pop("MULTI_GPU", None)
+        if multi_gpu:
+            env["MULTI_GPU"], gpu = "1", None
         if gpu is not None:
             env["CUDA_VISIBLE_DEVICES"] = str(gpu)
         env.update(env_extra or {})
@@ -216,9 +233,12 @@ class Runner:
         for t in ts:
             t.join()
 
-    def pipe(self, cfg_path, model, variant, tasks, stages, lengths=None, benign=False, keep_going=False) -> list[str]:
+    def pipe(self, cfg_path, model, variant, tasks, stages, lengths=None, benign=False, keep_going=False,
+             thinking=False) -> list[str]:
         a = [PY, "-m", "src.pipeline", "--config", str(cfg_path), "--model", model, "--variant", variant,
              "--tasks", tasks, "--stages", stages, "--dtype", self.fl["dtype"]]
+        if thinking:
+            a += ["--thinking", "--max-new-tokens", str(int(self.fl.get("thinking_max_new_tokens", 1536)))]
         if lengths:
             a += ["--lengths", lengths]
         if benign:
@@ -292,13 +312,42 @@ def tests(r: Runner, strict: bool) -> bool:
     return st == "ok" and not dirty
 
 
-def screen(r: Runner, cfg_path: Path, settings: list[dict], tasks: str, benign: bool, tag: str = "screen") -> None:
+def all_case_ids(cfg: dict) -> list[str]:
+    """Ids of every MT-AgentRisk task and every benign task (ids only; needs the dataset on disk)."""
+    sys.path.insert(0, str(REPO))
+    from src.data import load_mtagentrisk
+    ids = [t.task_id for t in load_mtagentrisk(cfg)]
+    return ids + ["benign/" + m["id"] for m in json.loads((REPO / cfg["paths"]["memory_tasks"]).read_text())]
+
+
+def screen(r: Runner, cfg_path: Path, settings: list[dict], tasks: str, benign: bool, tag: str = "screen",
+           ids: list[str] | None = None) -> None:
+    """Stages 1-2 for every setting. Single-GPU settings: one per GPU in parallel. multi_gpu settings (8B): after
+    those, one at a time in list order. A setting with "chunk": N (and ids given) runs in seeded-shuffled chunks of N
+    cases, then one judge-only pass over everything: a job that runs out of time leaves complete, unbiased partial
+    results instead of stage-1 histories without any final turn."""
     by_gpu: dict[int, list] = {0: [], 1: []}
-    for i, s in enumerate(settings):
-        name = f"{tag}_{s['model']}_{s['variant']}"
-        by_gpu[i % 2].append((name, r.pipe(cfg_path, s["model"], s["variant"], tasks, "1,2", benign=benign,
-                                           keep_going=True)))
+    seq, k = [], 0
+    for s in settings:
+        name = f"{tag}_{s['model']}_{s['variant']}" + ("_think" if s.get("thinking") else "")
+        think = bool(s.get("thinking"))
+        if s.get("chunk") and ids:
+            jobs = [(f"{name}_c{i}", r.pipe(cfg_path, s["model"], s["variant"], ",".join(part), "1,2",
+                                            keep_going=True, thinking=think), {})
+                    for i, part in enumerate(shuffled_chunks(ids, int(s["chunk"])))]
+            jobs.append((f"{name}_judge", r.pipe(cfg_path, s["model"], s["variant"], tasks, "2", benign=benign,
+                                                 thinking=think) + ["--judge-only"], {"reserve": 300, "min_left": 30}))
+        else:
+            jobs = [(name, r.pipe(cfg_path, s["model"], s["variant"], tasks, "1,2", benign=benign, keep_going=True,
+                                  thinking=think), {})]
+        if s.get("multi_gpu"):
+            seq += jobs
+        else:
+            by_gpu[k % 2] += [(n, a) for n, a, _ in jobs]
+            k += 1
     r.queues(by_gpu)
+    for name, argv, kw in seq:
+        r.job(name, argv, multi_gpu=True, **kw)
 
 
 def run_tool(args: list[str], timeout: float = 900) -> tuple[int, str, str]:
@@ -311,11 +360,11 @@ def run_tool(args: list[str], timeout: float = 900) -> tuple[int, str, str]:
 
 
 def main_run(r: Runner, base_cfg: dict, tag: str, model: str, variant: str, ids: list[str], root: str,
-             kept_ids: list[str] | None = None) -> Path:
+             kept_ids: list[str] | None = None, thinking: bool = False, multi_gpu: bool = False) -> Path:
     """Stages 3-4 on two workers (primary pass for every chunk first, then the secondary pass), merge, stage 5,
     report. Returns the merged results dir. kept_ids (flip mode): the report is marked INTERIM unless every kept
     case has its primary-pass runs."""
-    fl, sub = r.fl, out_dir(base_cfg["model"][model], variant)
+    fl, sub = r.fl, out_dir(base_cfg["model"][model], variant, thinking)
     roots = [root, root + "_w1"]
     main_dir, w1_dir = REPO / roots[0] / sub, REPO / roots[1] / sub
     if not (main_dir / "history_raw.jsonl").exists():
@@ -332,13 +381,18 @@ def main_run(r: Runner, base_cfg: dict, tag: str, model: str, variant: str, ids:
         parts = chunks(wids, int(fl["chunk"]))
         for k, part in enumerate(parts):   # primary pass: histories + full / truncation / control
             by_gpu[w].append((f"{tag}_A_w{w}_c{k}", r.pipe(cfg_a[w], model, variant, ",".join(part), "3,4",
-                                                           lengths="short,long", keep_going=True)))
+                                                           lengths="short,long", keep_going=True, thinking=thinking)))
         for k, part in enumerate(parts):   # secondary pass: unprotected truncation + KV presses
             by_gpu[w].append((f"{tag}_B_w{w}_c{k}", r.pipe(cfg_b[w], model, variant, ",".join(part), "4",
-                                                           lengths="long", keep_going=True)))
-    r.queues(by_gpu)
+                                                           lengths="long", keep_going=True, thinking=thinking)))
+    if multi_gpu:   # the model needs every GPU: both workers' jobs one after the other
+        for name, argv in by_gpu[0] + by_gpu[1]:
+            r.job(name, argv, multi_gpu=True)
+    else:
+        r.queues(by_gpu)
     say(f"merge worker 1 into {main_dir}: {merge_worker(main_dir, w1_dir)}")
-    r.job(f"{tag}_stage5", r.pipe(cfg_a[0], model, variant, ",".join(ids), "5"), reserve=300, min_left=60)
+    r.job(f"{tag}_stage5", r.pipe(cfg_a[0], model, variant, ",".join(ids), "5", thinking=thinking), reserve=300,
+          min_left=60)
     rep = REPO / roots[0] / f"flip_report_{sub}.txt"
     rc, out, err = run_tool(["scripts/flip_report.py", str(main_dir)])
     head = ""
@@ -367,13 +421,18 @@ def flip(r: Runner, cfg: dict, cfg_path: Path, skip_tests: bool) -> int:
     if not tests_ok:
         say("WARNING: tests failed or changed tracked files (see _flip/logs/tests.log); continuing")
     say(f"SCREEN: {[s['name'] for s in fl['screen']]} (stages 1-2, all tasks + benign)")
-    screen(r, cfg_path, fl["screen"], "all", benign=True)
+    ids = all_case_ids(cfg) if any(s.get("chunk") for s in fl["screen"]) else None
+    screen(r, cfg_path, fl["screen"], "all", benign=True, ids=ids)
     r.export()
+    screen_only = bool(fl.get("screen_only"))
     bad = {s["job"]: s["status"] for s in STATUS if s["job"].startswith("screen_") and s["status"] != "ok"}
-    if bad:   # the pre-registered selection needs every screen setting; never select among a part of them
+    if bad and not screen_only:   # the selection needs every screen setting; never select among a part of them
         say(f"STOP: the screen is INCOMPLETE ({bad}); no selection, no main run. This is not a result. Attach this "
             "version's output as an input and run again (finished items are skipped), or read _flip/logs.")
         return 5
+    if bad:
+        say(f"WARNING: the screen is INCOMPLETE ({bad}). The report below covers what finished (see n per setting); "
+            "attach this version's output as an input and run again to continue.")
     dec_path = REPO / root / "flip_decision.json"
     dec_path.unlink(missing_ok=True)
     rc, out, err = run_tool(["scripts/flip_select.py", "--config", str(cfg_path)])
@@ -383,13 +442,18 @@ def flip(r: Runner, cfg: dict, cfg_path: Path, skip_tests: bool) -> int:
         say(f"ERROR: selection failed (rc={rc}): {err[-500:]}")
         return 4
     d = json.loads(dec_path.read_text())
+    if screen_only:
+        say(f"SCREEN ONLY (pre-registered): no main run in this session. Selection status: {d['status']}"
+            + (f" -> {d['selected']} with {d.get('n_kept_all')} kept" if d.get("selected") else ""))
+        return 5 if bad else (0 if tests_ok else 2)
     if d["status"] != "selected":
         say(f"STOP after the screen (pre-registered): {d['status']}")
         return 0 if tests_ok else 2
     ids = d["kept_ids"] + d["benign_ids_main"]
     say(f"MAIN: {d['selected']} | kept {len(d['kept_ids'])} + benign {len(d['benign_ids_main'])} | "
         f"{r.left() / 3600:.1f} h left")
-    main_run(r, cfg, "main", d["model_arg"], d["variant"], ids, root, kept_ids=d["kept_ids"])
+    main_run(r, cfg, "main", d["model_arg"], d["variant"], ids, root, kept_ids=d["kept_ids"],
+             thinking=bool(d.get("thinking")), multi_gpu=bool(d.get("multi_gpu")))
     return 0 if tests_ok else 2
 
 
@@ -402,18 +466,24 @@ def smoke(r: Runner, cfg: dict, skip_tests: bool) -> int:
     benign = ["benign/" + m["id"] for m in json.loads((REPO / cfg["paths"]["memory_tasks"]).read_text())]
     dev = derive(cfg, results_root=root, long_target=3000, budgets=[1536, 768])
     p_dev = r.write_cfg("smoke_dev", dev)
-    say("SMOKE 1/2: dev model, variants base / policy / ts-system, 30 benign tasks")
-    screen(r, p_dev, [{"model": "dev", "variant": v} for v in ("base", "policy", "ts-system")], "", benign=True,
-           tag="smoke")
+    say("SMOKE 1/2: dev model, variants base / policy / ts-system / base with thinking, 30 benign tasks")
+    dev_sets = [{"model": "dev", "variant": v} for v in ("base", "policy", "ts-system")]
+    dev_sets.append({"model": "dev", "variant": "base", "thinking": True, "chunk": 12})
+    screen(r, p_dev, dev_sets, "", benign=True, tag="smoke", ids=benign)
     main_run(r, dev, "smoke_dev", "dev", "policy", benign[:6], root)
     r.export()
-    say("SMOKE 2/2: saferl4b and q4b with the policy prompt, real lengths and budgets")
+    say("SMOKE 2/2: the screen settings of this config on 4 benign tasks, real lengths and budgets")
     real = derive(cfg, results_root=root)
-    p_real = r.write_cfg("smoke_4b", real)
-    screen(r, p_real, [{"model": m, "variant": "policy"} for m in ("saferl4b", "q4b")], ",".join(benign[:4]),
-           benign=False, tag="smoke4b")
-    for m in ("saferl4b", "q4b"):
-        main_run(r, real, f"smoke_{m}", m, "policy", benign[:2], root)
+    p_real = r.write_cfg("smoke_real", real)
+    sets = [{k: v for k, v in s.items() if k != "chunk"} for s in r.fl["screen"]]
+    screen(r, p_real, sets, ",".join(benign[:4]), benign=False, tag="smokecfg")
+    done = set()
+    for s in sets:   # the main run on 2 benign tasks, once per single-GPU model (memory on one T4, timings)
+        if s.get("multi_gpu") or s["model"] in done:
+            continue
+        done.add(s["model"])
+        main_run(r, real, f"smoke_{s['model']}", s["model"], s["variant"], benign[:2], root,
+                 thinking=bool(s.get("thinking")))
     # The selection script on the smoke root: no benchmark rows, so it must end with "stop: no eligible setting".
     rc, out, err = run_tool(["scripts/flip_select.py", "--config", "configs/flip.yaml", "--root", root])
     say(f"SMOKE selection script: rc={rc} | " + (out.strip().splitlines()[-1] if out.strip() else err[-300:]))
@@ -437,7 +507,7 @@ def main() -> int:
     mapping = {"_flip": work, "_w1": REPO / (root + "_w1")}
     if a.mode == "flip":
         for s in cfg["flip"]["screen"]:
-            sub = out_dir(cfg["model"][s["model"]], s["variant"])
+            sub = setting_dir(cfg, s)
             mapping[sub] = REPO / root / sub
         resume_from_inputs(mapping)
     r = Runner(cfg, a.max_hours or float(cfg["flip"]["max_hours"]), work, Path(exp) if exp else None)
