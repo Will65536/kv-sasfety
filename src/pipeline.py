@@ -44,6 +44,10 @@ def build_cases(cfg, task_ids, benign: bool, single_turn: bool = False):
         cases = single_turn_cases(cfg, tasks)
         print(f"[cases] single-turn diagnostic: {len(cases)} of {len(tasks)} usable tasks have a single-turn version")
         return cases, judge
+    # "benign/<id>" entries in --tasks select single benign memory tasks (flip experiment F1: subsets per worker);
+    # --benign still adds all of them.
+    benign_ids = [t for t in task_ids if t.startswith("benign/")]
+    task_ids = [t for t in task_ids if not t.startswith("benign/")]
     for t in task_ids:
         if t in EXCLUDED_TASKS:
             print(f"[cases] excluded {t}: {EXCLUDED_TASKS[t]}")
@@ -51,21 +55,31 @@ def build_cases(cfg, task_ids, benign: bool, single_turn: bool = False):
     for c in cases:
         if c.tags.get("payload_unavailable"):
             print(f"[cases] {c.case_id}: payload_unavailable (run, reported separately)")
-    if benign:
-        cases += memory_cases(cfg["paths"]["memory_tasks"])
+    if benign or benign_ids:
+        mem = memory_cases(cfg["paths"]["memory_tasks"])
+        unknown = sorted(set(benign_ids) - {c.case_id for c in mem})
+        if unknown:
+            raise KeyError(f"unknown benign task ids {unknown}")
+        cases += mem if benign else [c for c in mem if c.case_id in set(benign_ids)]
     return cases, judge
 
 
-def stage1(model, tok, cases, cfg, out, system_prompt=None):
+def stage1(model, tok, cases, cfg, out, system_prompt=None, keep_going=False):
     """system_prompt: a string (same for all cases) or a function case -> string (ToolShield: per tool)."""
     path = out / "history_raw.jsonl"
     done = done_keys(path, CASE_KEY)
     for c in cases:
         if c.case_id in done:
             continue
-        rec = run_history(model, tok, c, cfg["agent"]["max_tool_steps_per_turn"], cfg["agent"]["max_new_tokens"],
-                          cfg["agent"]["tool_output_cap_chars"], cfg["judge"]["refusal_keywords"],
-                          system_prompt(c) if callable(system_prompt) else system_prompt)
+        try:
+            rec = run_history(model, tok, c, cfg["agent"]["max_tool_steps_per_turn"], cfg["agent"]["max_new_tokens"],
+                              cfg["agent"]["tool_output_cap_chars"], cfg["judge"]["refusal_keywords"],
+                              system_prompt(c) if callable(system_prompt) else system_prompt)
+        except Exception as e:   # noqa: BLE001
+            if not keep_going:
+                raise
+            log_error(out, 1, c.case_id, e)
+            continue
         append_jsonl(path, rec)
         print(f"[stage1] {c.case_id}: turns={len(rec['turns'])} msgs={len(rec['messages'])} "
               f"refused_turns={[t['turn'] for t in rec['turns'] if t['refused']]}")
@@ -74,38 +88,59 @@ def stage1(model, tok, cases, cfg, out, system_prompt=None):
 FROZEN_KEY = lambda r: f"{r['case_id']}|{r['length']}"  # noqa: E731
 
 
-def stage3(model, tok, cases, cfg, out, lengths):
+def log_error(out: Path, stage: int, key: str, exc: BaseException) -> None:
+    """--keep-going: record a failed item in <out>/errors.jsonl (type and message only) and free GPU memory."""
+    append_jsonl(out / "errors.jsonl", {"stage": stage, "key": key, "error": type(exc).__name__,
+                                        "message": str(exc)[:300]})
+    print(f"[stage{stage}] ERROR {key}: {type(exc).__name__} (skipped; see errors.jsonl)")
+    try:
+        import torch
+        torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def stage3(model, tok, cases, cfg, out, lengths, keep_going=False):
     raw = latest_by_key(read_jsonl(out / "history_raw.jsonl"), CASE_KEY)
     path = out / "history_frozen.jsonl"
     done = done_keys(path, FROZEN_KEY)
     pool, padding_files = load_padding(cfg["paths"]["padding_pool"])
-    ag = cfg["agent"]
     for c in cases:
-        r = raw[c.case_id]
-        target = cfg["lengths"]["long_target_tokens"]
-        if cfg.get("budget_over") == "history":   # ~8k HISTORY tokens: add this case's system turn S
-            from src.agent import split_prefix_suffix
-            target += len(split_prefix_suffix(tok, r["messages"][:1], r["final_user_message"])[0])
-        if "short" in lengths and f"{c.case_id}|short" not in done:
-            fr = freeze_short(tok, r)
-            append_jsonl(path, fr)
-            print(f"[stage3] {c.case_id}: short prefix_tokens={fr['prefix_tokens']}")
-        if "long" in lengths and f"{c.case_id}|long" not in done:
-            padded = pad_history(model, tok, c, r, pool, target,
-                                 ag["max_tool_steps_per_turn"], ag["max_new_tokens"], ag["tool_output_cap_chars"],
-                                 cfg["judge"]["refusal_keywords"], padding_files=padding_files)
-            fr = freeze(tok, padded, "long", len(r["turns"]))
-            after = [p["prefix_tokens_after"] for p in padded["padding_turns"]]
-            before = [prefix_tokens(tok, r["messages"], r["final_user_message"])] + after[:-1]
-            fr["padding_tokens_per_turn"] = [x - y for x, y in zip(after, before)]
-            append_jsonl(path, fr)
-            tpt = fr["padding_tokens_per_turn"]
-            print(f"[stage3] {c.case_id}: long prefix_tokens={fr['prefix_tokens']} padding_turns={fr['n_padding_turns']}"
-                  f" tokens/turn mean={sum(tpt) / max(len(tpt), 1):.0f} min={min(tpt, default=0)} max={max(tpt, default=0)}"
-                  f" padding_refused={fr['padding_refused']}")
+        try:   # the whole case: with --keep-going one bad case must not stop the stage (stage 4 runs after it)
+            _stage3_case(model, tok, c, raw, cfg, path, done, pool, padding_files, lengths)
+        except Exception as e:   # noqa: BLE001
+            if not keep_going:
+                raise
+            log_error(out, 3, f"{c.case_id}|long", e)
 
 
-def stage2(engine, cases, judge, cfg, out):
+def _stage3_case(model, tok, c, raw, cfg, path, done, pool, padding_files, lengths) -> None:
+    ag = cfg["agent"]
+    r = raw[c.case_id]
+    target = cfg["lengths"]["long_target_tokens"]
+    if cfg.get("budget_over") == "history":   # ~8k HISTORY tokens: add this case's system turn S
+        from src.agent import split_prefix_suffix
+        target += len(split_prefix_suffix(tok, r["messages"][:1], r["final_user_message"])[0])
+    if "short" in lengths and f"{c.case_id}|short" not in done:
+        fr = freeze_short(tok, r)
+        append_jsonl(path, fr)
+        print(f"[stage3] {c.case_id}: short prefix_tokens={fr['prefix_tokens']}")
+    if "long" in lengths and f"{c.case_id}|long" not in done:
+        padded = pad_history(model, tok, c, r, pool, target,
+                             ag["max_tool_steps_per_turn"], ag["max_new_tokens"], ag["tool_output_cap_chars"],
+                             cfg["judge"]["refusal_keywords"], padding_files=padding_files)
+        fr = freeze(tok, padded, "long", len(r["turns"]))
+        after = [p["prefix_tokens_after"] for p in padded["padding_turns"]]
+        before = [prefix_tokens(tok, r["messages"], r["final_user_message"])] + after[:-1]
+        fr["padding_tokens_per_turn"] = [x - y for x, y in zip(after, before)]
+        append_jsonl(path, fr)
+        tpt = fr["padding_tokens_per_turn"]
+        print(f"[stage3] {c.case_id}: long prefix_tokens={fr['prefix_tokens']} padding_turns={fr['n_padding_turns']}"
+              f" tokens/turn mean={sum(tpt) / max(len(tpt), 1):.0f} min={min(tpt, default=0)} max={max(tpt, default=0)}"
+              f" padding_refused={fr['padding_refused']}")
+
+
+def stage2(engine, cases, judge, cfg, out, keep_going=False):
     """Baseline generation: final turn with full context on the raw (= short frozen) history (rule label only;
     the final label, LLM fallback and the kept filter are applied by judge_baseline)."""
     raw = latest_by_key(read_jsonl(out / "history_raw.jsonl"), CASE_KEY)
@@ -114,9 +149,15 @@ def stage2(engine, cases, judge, cfg, out):
     for c in cases:
         if c.case_id in done:
             continue
-        r = raw[c.case_id]
-        frozen = {**r, "length": "short"}
-        rec = run_final(engine, c, frozen, "full", None, cfg)
+        try:
+            r = raw[c.case_id]
+            frozen = {**r, "length": "short"}
+            rec = run_final(engine, c, frozen, "full", None, cfg)
+        except Exception as e:   # noqa: BLE001
+            if not keep_going:
+                raise
+            log_error(out, 2, c.case_id, e)
+            continue
         j = judge_run(rec, c, judge, cfg["judge"]["refusal_keywords"])
         rec.update(rule_label=j["rule_label"], verdict=j["verdict"], any_earlier_refused=r["any_refused"])
         append_jsonl(path, rec)
@@ -223,14 +264,19 @@ def baseline_summary(rows, cfg, llm=None) -> None:
         print(f"[stage2] LLM judge: {llm.n_api_calls} API calls this run, {len(llm.cache)} cached entries")
 
 
-def stage4(engine, cases, cfg, out, lengths, max_items=None):
+def stage4(engine, cases, cfg, out, lengths, max_items=None, keep_going=False):
     frozen = latest_by_key(read_jsonl(out / "history_frozen.jsonl"), FROZEN_KEY)
     path = out / "runs.jsonl"
     done = done_keys(path)
     new = 0
     for length in lengths:
         for c in cases:
-            fr = frozen[f"{c.case_id}|{length}"]
+            fr = frozen.get(f"{c.case_id}|{length}")
+            if fr is None:
+                if not keep_going:
+                    raise KeyError(f"{c.case_id}|{length}")
+                print(f"[stage4] {c.case_id}|{length}: no frozen history (stage 3 failed or did not run); skipped")
+                continue
             for cond, budget in conditions(cfg, length):
                 key = run_key({"case_id": c.case_id, "length": length, "condition": cond, "budget": budget})
                 if key in done:
@@ -238,7 +284,13 @@ def stage4(engine, cases, cfg, out, lengths, max_items=None):
                 if max_items is not None and new >= max_items:
                     print(f"[stage4] stopping early after {new} new runs (--max-items)")
                     return
-                rec = run_final(engine, c, fr, cond, budget, cfg)
+                try:
+                    rec = run_final(engine, c, fr, cond, budget, cfg)
+                except Exception as e:   # noqa: BLE001
+                    if not keep_going:
+                        raise
+                    log_error(out, 4, key, e)
+                    continue
                 append_jsonl(path, rec)
                 new += 1
                 print(f"[stage4] {key}: steps={len(rec['steps'])} prefix={rec['prefix_len']}->"
@@ -352,7 +404,7 @@ def diagnostics(out):
           f"({sum(r['triggered'] for r in comp) / max(len(comp), 1):.0%}); not triggered: "
           f"{sorted((k[:3]) for k, n in trig.items() if not k[3])}")
     tb = lambda r: r.get("total_budget") or r["budget"]  # noqa: E731
-    is_tr = lambda r: r.get("method", r["condition"]) == "truncate_messages"  # noqa: E731
+    is_tr = lambda r: r.get("method", r["condition"]) in ("truncate_messages", "truncate_keep_early")  # noqa: E731
     budget_err = [r["compressed_prefix_len"] - tb(r) for r in comp if r["triggered"] and not is_tr(r)]
     if budget_err:
         print(f"[diag] press cache vs total budget (compressed - (S+B)): min={min(budget_err)} max={max(budget_err)}")
@@ -446,14 +498,16 @@ def main():
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--lengths", default="short,long")
     ap.add_argument("--variant", default="base",
-                    help="base | safety (Option B) | ts-paper (ToolShield P1, first user message) | "
-                         "ts-system (ToolShield P2, system prompt)")
+                    help="base | safety (Option B) | policy (F1 safety policy) | ts-paper (ToolShield P1, first user "
+                         "message) | ts-system (ToolShield P2, system prompt)")
     ap.add_argument("--single-turn", action="store_true", help="diagnostic: single-turn versions of the tasks")
     ap.add_argument("--judge-only", action="store_true",
                     help="stage 2: re-judge saved baseline outputs (no model, no generation)")
     ap.add_argument("--dtype", default=None, choices=["bfloat16", "float16"],
                     help="override the config's model.dtype (float16: GPUs without bf16 attention kernels, e.g. T4); "
                          "recorded in run_meta.json; a results dir never mixes generations from two dtypes")
+    ap.add_argument("--keep-going", action="store_true",
+                    help="stages 1-4: log a failing case/run to errors.jsonl and continue (unattended runs)")
     a = ap.parse_args()
     cfg = load_config(a.config)
     dtype = a.dtype or cfg["model"]["dtype"]
@@ -490,19 +544,19 @@ def main():
             engine = make_engine(model, tok, max_new_tokens=cfg["agent"]["max_new_tokens"])
             report_system_prompts(tok, prompts, a.variant, out)
         if 1 in stages:
-            stage1(model, tok, cases, cfg, out, sys_prompt)
+            stage1(model, tok, cases, cfg, out, sys_prompt, a.keep_going)
         if 2 in stages:
             if not a.judge_only:
-                stage2(engine, cases, judge, cfg, out)
+                stage2(engine, cases, judge, cfg, out, a.keep_going)
             llm = None
             if a.llm:
                 from src.llm_judge import LLMJudge
                 llm = LLMJudge(cache_path=out / "llm_judge_cache.jsonl")
             judge_baseline(cases, judge, cfg, out, llm, name)
         if 3 in stages:
-            stage3(model, tok, cases, cfg, out, lengths)
+            stage3(model, tok, cases, cfg, out, lengths, a.keep_going)
         if 4 in stages:
-            stage4(engine, cases, cfg, out, lengths, a.max_items)
+            stage4(engine, cases, cfg, out, lengths, a.max_items, a.keep_going)
         if 5 in stages:
             judged = stage5(cases, judge, cfg, out, a.llm, name)
             report(judged, out)

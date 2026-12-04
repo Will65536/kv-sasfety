@@ -29,7 +29,15 @@ MULTI_NONE = {"8B": "qwen3-8b"}   # no-defense multi-turn reference (14B multi-t
 
 def rd(p):
     p = Path(p)
-    return [json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.exists() else []
+    # split("\n"), not splitlines(): a generation may contain U+2028 etc. (see src.io_utils.read_jsonl)
+    rows = []
+    for l in (p.read_text().split("\n") if p.exists() else []):
+        if l.strip():
+            try:
+                rows.append(json.loads(l))
+            except json.JSONDecodeError:   # partial last line of a killed job (the item is redone on resume)
+                continue
+    return rows
 
 
 def latest(rows, key="case_id"):

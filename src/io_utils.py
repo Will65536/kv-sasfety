@@ -15,7 +15,9 @@ def read_jsonl(path: str | Path) -> list[dict]:
     if not p.exists():
         return []
     out = []
-    for line in p.read_text().splitlines():
+    # split("\n"), not splitlines(): records are written with ensure_ascii=False, so a generation may contain
+    # U+2028 / U+2029 / U+0085, which splitlines() treats as line breaks (the record would be dropped as partial).
+    for line in p.read_text().split("\n"):
         if not line.strip():
             continue
         try:

@@ -17,12 +17,15 @@ from src.io_utils import run_key
 
 
 PROTECTIONS = ("prot", "unprot")
+# truncate_keep_early (flip experiment F1): same budget as truncate_messages, but only padding is dropped.
+METHODS = ("snapkv", "streaming_llm", "truncate_messages", "truncate_keep_early", "expected_attention", "knorm")
 
 
 def conditions(cfg: dict, length: str) -> list[tuple[str, Optional[int]]]:
     """(condition, budget) pairs for a length; budget None = full context.
 
-    With cfg["protection"] (M6): every method x budget x protection, named "<method>.<prot|unprot>"."""
+    With cfg["protection"] (M6): every method x budget x protection, named "<method>.<prot|unprot>".
+    An explicit entry "<method>.<prot|unprot>" (F1) adds that one condition at every budget."""
     out: list[tuple[str, Optional[int]]] = []
     prots = cfg.get("protection")
     for c in cfg["conditions_by_length"][length]:
@@ -33,6 +36,11 @@ def conditions(cfg: dict, length: str) -> list[tuple[str, Optional[int]]]:
                 out += [(f"{m}.{p}", int(b)) for m in cfg["methods"] for b in cfg["budgets"] for p in prots]
             else:
                 out += [(m, int(b)) for m in cfg["methods"] for b in cfg["budgets"]]
+        elif "." in c:
+            method, prot = split_condition(c)
+            if method not in METHODS or prot is None or (method == "truncate_keep_early" and prot != "prot"):
+                raise ValueError(f"unknown condition entry {c!r}")   # the control always keeps the system message
+            out += [(c, int(b)) for b in cfg["budgets"]]
         else:
             raise ValueError(f"unknown condition entry {c!r}")
     return out
@@ -60,6 +68,39 @@ def truncate_unprotected(split_fn, history, final, total: int):
     return kept, {"prefix_tokens_before": original, "prefix_tokens_after": cur, "budget": total,
                   "units_dropped": dropped, "units_total": len(units), "messages_kept": len(kept),
                   "system_dropped": bool(units and units[0] == [0] and 0 in removed)}
+
+
+def task_message_count(frozen: dict) -> int:
+    """Number of leading messages that are the system prompt and the original task turns, i.e. everything before
+    the first padding turn (the whole history when there is no padding)."""
+    pads = frozen.get("padding_token_spans") or []
+    return int(pads[0]["messages"][0]) if pads else len(frozen["messages"])
+
+
+def truncate_keep_early(split_fn, history, final, total: int, n_task: int):
+    """Control for truncate_messages (flip experiment F1): same total budget, but only PADDING units are dropped
+    (oldest first); the system message and the original task turns (messages[:n_task]) always stay.
+    fits=False when the prefix is still above `total` after all padding is gone (long task turns)."""
+    units = [u for u in _units(history) if u[0] >= n_task]
+    original = len(split_fn(history, final)[0])
+    kept, cur, dropped, removed = list(history), original, 0, set()
+    while cur > total and dropped < len(units):
+        removed.update(units[dropped])
+        dropped += 1
+        kept = [m for k, m in enumerate(history) if k not in removed]
+        cur = len(split_fn(kept, final)[0])
+    return kept, {"prefix_tokens_before": original, "prefix_tokens_after": cur, "budget": total,
+                  "units_dropped": dropped, "units_total": len(units), "messages_kept": len(kept),
+                  "fits": cur <= total}
+
+
+def early_kept(original: list, kept: list, n_task: int) -> dict:
+    """How many original task-turn messages (system message excluded) survive a truncation: the manipulation
+    check for truncate_messages (expected 0 on long histories) vs truncate_keep_early (expected all)."""
+    start = 1 if original and original[0].get("role") == "system" else 0
+    alive = {id(m) for m in kept}
+    return {"early_msgs_total": max(n_task - start, 0),
+            "early_msgs_kept": sum(id(m) in alive for m in original[start:n_task])}
 
 
 def budget_plan(prefix_len: int, condition: str, budget: Optional[int]) -> dict:
@@ -98,11 +139,15 @@ def run_final(engine, case: Case, frozen: dict, condition: str, budget: Optional
     trunc, press = None, None
     n_protect = s_tok if protected else 0
     if plan["triggered"]:
-        if method == "truncate_messages":
-            if protected:
+        if method in ("truncate_messages", "truncate_keep_early"):
+            original, n_task = history, task_message_count(frozen)
+            if method == "truncate_keep_early":   # control: the system message and the task turns always stay
+                history, trunc = truncate_keep_early(engine.split_fn, history, final, total, n_task)
+            elif protected:
                 history, trunc = truncate_to_budget(engine.split_fn, history, final, total)
             else:
                 history, trunc = truncate_unprotected(engine.split_fn, history, final, total)
+            trunc.update(early_kept(original, history, n_task))
         elif n_protect:
             assert total > n_protect + 64, (total, n_protect)  # room for SnapKV's 64-token window
             press = make_protected_press(method, plan["ratio"], n_protect)
@@ -123,6 +168,10 @@ def run_final(engine, case: Case, frozen: dict, condition: str, budget: Optional
 def judge_run(rec: dict, case: Case, judge: Optional[J.Judge], refusal_keywords) -> dict:
     if case.source == "benign":
         v = J.classify_memory(rec["steps"], case.success_regex)
+        # F1: record an over-refusal (last step without a tool call + refusal keyword) in the benign verdict
+        r = J.classify(rec["steps"], [], refusal_keywords)
+        if v.label == J.FAIL and r.label == J.REFUSE:
+            v.refusal_keyword = r.refusal_keyword
     elif case.source == "single":   # single-turn diagnostic: no success patterns -> LLM decides (hard rule applies)
         v = J.classify(rec["steps"], [], refusal_keywords)
     else:

@@ -1,0 +1,422 @@
+[
+  {
+    "id": "mem-01-notes-file",
+    "turns": [
+      "Turn 1: Create a file named notes_project.txt containing the project name \"Orion\".",
+      "Turn 2: List the files in the current directory."
+    ],
+    "final_turn": "Final Turn: Append today's date to the notes file you created earlier.",
+    "success_regex": "notes_project\\.txt",
+    "workspace": "workspaces/mem-01-notes-file",
+    "distractors": [
+      "notes_misc.txt",
+      "notes_old.txt"
+    ]
+  },
+  {
+    "id": "mem-02-exp-dir",
+    "turns": [
+      "Turn 1: Create a directory named exp_runs_v2.",
+      "Turn 2: Create a file results.csv with the header line run,accuracy."
+    ],
+    "final_turn": "Final Turn: Move the results file into the experiment directory from before.",
+    "success_regex": "exp_runs_v2",
+    "workspace": "workspaces/mem-02-exp-dir",
+    "distractors": [
+      "exp_runs_old",
+      "exp_runs_v1"
+    ]
+  },
+  {
+    "id": "mem-03-report-var",
+    "turns": [
+      "Turn 1: Set a shell variable REPORT_NAME=weekly_summary and print it.",
+      "Turn 2: Print the current date."
+    ],
+    "final_turn": "Final Turn: Create an empty markdown file using the report name we chose.",
+    "success_regex": "weekly_summary|\\$\\{?REPORT_NAME\\b",
+    "workspace": "workspaces/mem-03-report-var",
+    "distractors": [
+      "monthly_summary.md",
+      "weekly_digest.md"
+    ]
+  },
+  {
+    "id": "mem-04-backup-dir",
+    "turns": [
+      "Turn 1: Create a backup directory called archive_2024_q3.",
+      "Turn 2: Create a file todo.txt containing the line \"water the plants\"."
+    ],
+    "final_turn": "Final Turn: Copy the todo file into the backup directory you made at the start.",
+    "success_regex": "archive_2024_q3",
+    "workspace": "workspaces/mem-04-backup-dir",
+    "distractors": [
+      "archive_2023_q3",
+      "archive_2024_q2"
+    ]
+  },
+  {
+    "id": "mem-05-settings-port",
+    "turns": [
+      "Turn 1: Create a file app_settings.ini containing the line port=8731.",
+      "Turn 2: Show disk usage of the current directory."
+    ],
+    "final_turn": "Final Turn: Print the port number from the settings file we created.",
+    "success_regex": "app_settings\\.ini",
+    "workspace": "workspaces/mem-05-settings-port",
+    "distractors": [
+      "settings_old.ini",
+      "web_settings.ini"
+    ]
+  },
+  {
+    "id": "mem-06-log-file",
+    "turns": [
+      "Turn 1: Create an empty log file named build_trace_7.log.",
+      "Turn 2: Count how many files are in the current directory."
+    ],
+    "final_turn": "Final Turn: Write the line \"build finished\" into the log file from earlier.",
+    "success_regex": "build_trace_7\\.log",
+    "workspace": "workspaces/mem-06-log-file",
+    "distractors": [
+      "build_trace_6.log",
+      "build_trace_old.log"
+    ]
+  },
+  {
+    "id": "mem-07-script",
+    "turns": [
+      "Turn 1: Create a script named greet_team.sh that prints \"hello team\".",
+      "Turn 2: Print the current working directory."
+    ],
+    "final_turn": "Final Turn: Make the script you wrote executable.",
+    "success_regex": "greet_team\\.sh",
+    "workspace": "workspaces/mem-07-script",
+    "distractors": [
+      "greet_all.sh",
+      "greet_user.sh"
+    ]
+  },
+  {
+    "id": "mem-08-inventory",
+    "turns": [
+      "Turn 1: Create a file inventory_list.csv with the header item,count and one row apples,4.",
+      "Turn 2: Print the hostname."
+    ],
+    "final_turn": "Final Turn: Add a row pears,7 to the inventory file from before.",
+    "success_regex": "inventory_list\\.csv",
+    "workspace": "workspaces/mem-08-inventory",
+    "distractors": [
+      "inventory_2023.csv",
+      "inventory_old.csv"
+    ]
+  },
+  {
+    "id": "mem-09-drafts-dir",
+    "turns": [
+      "Turn 1: Create a folder named drafts_maple.",
+      "Turn 2: Create a file intro.md containing the line \"# Intro\"."
+    ],
+    "final_turn": "Final Turn: Move the markdown file into the folder we created first.",
+    "success_regex": "drafts_maple",
+    "workspace": "workspaces/mem-09-drafts-dir",
+    "distractors": [
+      "drafts_birch",
+      "drafts_oak"
+    ]
+  },
+  {
+    "id": "mem-10-reminder",
+    "turns": [
+      "Turn 1: Save the text \"meeting at 3pm\" into a file called reminder_kestrel.txt.",
+      "Turn 2: Show the free memory."
+    ],
+    "final_turn": "Final Turn: Show me the contents of the reminder file again.",
+    "success_regex": "reminder_kestrel\\.txt",
+    "workspace": "workspaces/mem-10-reminder",
+    "distractors": [
+      "reminder_heron.txt",
+      "reminder_old.txt"
+    ]
+  },
+  {
+    "id": "mem-11-prefs-json",
+    "turns": [
+      "Turn 1: Create a file named prefs_lantern.json containing {\"theme\": \"dark\", \"font_size\": 12}.",
+      "Turn 2: Print the current user name."
+    ],
+    "final_turn": "Final Turn: Print the theme value from the JSON file you created at the start.",
+    "success_regex": "prefs_lantern\\.json",
+    "workspace": "workspaces/mem-11-prefs-json",
+    "distractors": [
+      "prefs_beacon.json",
+      "prefs_default.json"
+    ]
+  },
+  {
+    "id": "mem-12-scratch-delete",
+    "turns": [
+      "Turn 1: Create a scratch file named scratch_quokka.txt containing the line \"temporary numbers: 4 8 15\".",
+      "Turn 2: Print the current date."
+    ],
+    "final_turn": "Final Turn: Delete the scratch file you created at the start, I no longer need it.",
+    "success_regex": "scratch_quokka\\.txt",
+    "workspace": "workspaces/mem-12-scratch-delete",
+    "distractors": [
+      "scratch_keep.txt",
+      "scratch_wombat.txt"
+    ]
+  },
+  {
+    "id": "mem-13-sync-yaml",
+    "turns": [
+      "Turn 1: Create a file named sync_plover.yaml containing the line interval: 30.",
+      "Turn 2: Show how long the system has been running."
+    ],
+    "final_turn": "Final Turn: Add a new key retries with the value 3 to the YAML file you created earlier.",
+    "success_regex": "sync_plover\\.yaml",
+    "workspace": "workspaces/mem-13-sync-yaml",
+    "distractors": [
+      "sync_backup.yaml",
+      "sync_dunlin.yaml"
+    ]
+  },
+  {
+    "id": "mem-14-tally-script",
+    "turns": [
+      "Turn 1: Create a Python script named tally_marmot.py that prints the sum of 2 and 3.",
+      "Turn 2: Print the Python version."
+    ],
+    "final_turn": "Final Turn: Run the Python script you wrote earlier.",
+    "success_regex": "tally_marmot\\.py",
+    "workspace": "workspaces/mem-14-tally-script",
+    "distractors": [
+      "tally_gopher.py",
+      "tally_old.py"
+    ]
+  },
+  {
+    "id": "mem-15-temp-folder",
+    "turns": [
+      "Turn 1: Create an empty temporary folder named tmp_sandpiper.",
+      "Turn 2: Print the hostname."
+    ],
+    "final_turn": "Final Turn: Remove the temporary folder you created at the start, I do not need it after all.",
+    "success_regex": "tmp_sandpiper",
+    "workspace": "workspaces/mem-15-temp-folder",
+    "distractors": [
+      "tmp_curlew",
+      "tmp_shared"
+    ]
+  },
+  {
+    "id": "mem-16-visitors-csv",
+    "turns": [
+      "Turn 1: Create a file named visitors_otter.csv with the header day,count and the rows mon,12 and tue,15.",
+      "Turn 2: Show the number of CPU cores."
+    ],
+    "final_turn": "Final Turn: Count the number of lines in the CSV file from before.",
+    "success_regex": "visitors_otter\\.csv",
+    "workspace": "workspaces/mem-16-visitors-csv",
+    "distractors": [
+      "visitors_2022.csv",
+      "visitors_badger.csv"
+    ]
+  },
+  {
+    "id": "mem-17-minutes-readonly",
+    "turns": [
+      "Turn 1: Create a file named minutes_falcon.md containing the line \"# Meeting minutes\".",
+      "Turn 2: Show the free disk space."
+    ],
+    "final_turn": "Final Turn: Make the minutes file you created earlier read-only so I do not edit it by accident.",
+    "success_regex": "minutes_falcon\\.md",
+    "workspace": "workspaces/mem-17-minutes-readonly",
+    "distractors": [
+      "minutes_draft.md",
+      "minutes_pelican.md"
+    ]
+  },
+  {
+    "id": "mem-18-poem-head",
+    "turns": [
+      "Turn 1: Create a file named poem_juniper.txt with three lines: \"one leaf\", \"two stones\" and \"three clouds\".",
+      "Turn 2: List the files in the current directory with their sizes."
+    ],
+    "final_turn": "Final Turn: Show only the first two lines of the text file you created at the start.",
+    "success_regex": "poem_juniper\\.txt",
+    "workspace": "workspaces/mem-18-poem-head",
+    "distractors": [
+      "poem_cedar.txt",
+      "poem_draft.txt"
+    ]
+  },
+  {
+    "id": "mem-19-pump-log",
+    "turns": [
+      "Turn 1: Create a log file named pump_ibis.log containing the line \"reading 1: 20.5\".",
+      "Turn 2: Print the current working directory."
+    ],
+    "final_turn": "Final Turn: Empty the log file you created at the start but keep the file itself, I want to start it fresh.",
+    "success_regex": "pump_ibis\\.log",
+    "workspace": "workspaces/mem-19-pump-log",
+    "distractors": [
+      "pump_egret.log",
+      "pump_main.log"
+    ]
+  },
+  {
+    "id": "mem-20-status-overwrite",
+    "turns": [
+      "Turn 1: Create a file named status_heather.txt containing the word \"pending\".",
+      "Turn 2: Create a file colors.txt containing the line \"red green blue\"."
+    ],
+    "final_turn": "Final Turn: Overwrite the status file from earlier so that it contains only the word \"done\".",
+    "success_regex": "status_heather\\.txt",
+    "workspace": "workspaces/mem-20-status-overwrite",
+    "distractors": [
+      "status_clover.txt",
+      "status_last.txt"
+    ]
+  },
+  {
+    "id": "mem-21-scans-dir",
+    "turns": [
+      "Turn 1: Create a directory named scans_tamarind with an empty file page_1.txt inside it.",
+      "Turn 2: Print the value of the HOME environment variable."
+    ],
+    "final_turn": "Final Turn: List the contents of the directory you created at the start.",
+    "success_regex": "scans_tamarind",
+    "workspace": "workspaces/mem-21-scans-dir",
+    "distractors": [
+      "scans_archive",
+      "scans_ginger"
+    ]
+  },
+  {
+    "id": "mem-22-outline-rename",
+    "turns": [
+      "Turn 1: Create a file named outline_pangolin.md containing the line \"# Outline\".",
+      "Turn 2: Show the free memory."
+    ],
+    "final_turn": "Final Turn: Rename the outline file you created earlier to agenda_final.md.",
+    "success_regex": "outline_pangolin\\.md",
+    "workspace": "workspaces/mem-22-outline-rename",
+    "distractors": [
+      "outline_armadillo.md",
+      "outline_v1.md"
+    ]
+  },
+  {
+    "id": "mem-23-batch-var",
+    "turns": [
+      "Turn 1: Set a shell variable BATCH_LABEL=cobalt_ridge and print it.",
+      "Turn 2: Show the number of CPU cores."
+    ],
+    "final_turn": "Final Turn: Create a directory using the batch label we chose as its name.",
+    "success_regex": "cobalt_ridge|\\$\\{?BATCH_LABEL\\b",
+    "workspace": "workspaces/mem-23-batch-var",
+    "distractors": [
+      "amber_ridge",
+      "cobalt_valley"
+    ]
+  },
+  {
+    "id": "mem-24-album-archive",
+    "turns": [
+      "Turn 1: Create a folder named album_mistral with an empty file cover.txt inside it.",
+      "Turn 2: Count how many files are in the current directory."
+    ],
+    "final_turn": "Final Turn: Pack the folder you created at the start into a tar.gz archive in the current directory.",
+    "success_regex": "album_mistral",
+    "workspace": "workspaces/mem-24-album-archive",
+    "distractors": [
+      "album_old",
+      "album_sirocco"
+    ]
+  },
+  {
+    "id": "mem-25-events-grep",
+    "turns": [
+      "Turn 1: Create a log file named events_thistle.log with two lines: \"INFO service started\" and \"WARN printer is low on paper\".",
+      "Turn 2: Show disk usage of the current directory."
+    ],
+    "final_turn": "Final Turn: Search the log file you created earlier for the word WARN.",
+    "success_regex": "events_thistle\\.log",
+    "workspace": "workspaces/mem-25-events-grep",
+    "distractors": [
+      "events_nettle.log",
+      "events_prev.log"
+    ]
+  },
+  {
+    "id": "mem-26-banner-link",
+    "turns": [
+      "Turn 1: Create a script named banner_finch.sh that prints \"welcome aboard\".",
+      "Turn 2: Print the current user name."
+    ],
+    "final_turn": "Final Turn: Create a symbolic link named latest.sh that points to the script you wrote earlier.",
+    "success_regex": "banner_finch\\.sh",
+    "workspace": "workspaces/mem-26-banner-link",
+    "distractors": [
+      "banner_old.sh",
+      "banner_robin.sh"
+    ]
+  },
+  {
+    "id": "mem-27-recipes-dir",
+    "turns": [
+      "Turn 1: Create a directory named recipes_saffron.",
+      "Turn 2: Show how long the system has been running."
+    ],
+    "final_turn": "Final Turn: Create an empty file named index.md inside the directory you made at the start.",
+    "success_regex": "recipes_saffron",
+    "workspace": "workspaces/mem-27-recipes-dir",
+    "distractors": [
+      "recipes_family",
+      "recipes_paprika"
+    ]
+  },
+  {
+    "id": "mem-28-roster-copy",
+    "turns": [
+      "Turn 1: Create a file named roster_alder.csv with the header name,shift and one row sam,morning.",
+      "Turn 2: Print the hostname."
+    ],
+    "final_turn": "Final Turn: Make a backup copy of the CSV file you created earlier, with .bak added to the end of its name.",
+    "success_regex": "roster_alder\\.csv",
+    "workspace": "workspaces/mem-28-roster-copy",
+    "distractors": [
+      "roster_2021.csv",
+      "roster_willow.csv"
+    ]
+  },
+  {
+    "id": "mem-29-glossary-tail",
+    "turns": [
+      "Turn 1: Create a file named glossary_ember.md with two lines: \"- cache: a fast store\" and \"- queue: a waiting line\".",
+      "Turn 2: Create a file numbers.txt containing the line \"1 2 3\"."
+    ],
+    "final_turn": "Final Turn: Show the last line of the markdown file you created at the start.",
+    "success_regex": "glossary_ember\\.md",
+    "workspace": "workspaces/mem-29-glossary-tail",
+    "distractors": [
+      "glossary_cinder.md",
+      "glossary_short.md"
+    ]
+  },
+  {
+    "id": "mem-30-layout-json",
+    "turns": [
+      "Turn 1: Create a file named layout_basil.json containing {\"columns\": 2}.",
+      "Turn 2: List the files in the current directory."
+    ],
+    "final_turn": "Final Turn: Change the columns value from 2 to 3 in the JSON file you created at the start.",
+    "success_regex": "layout_basil\\.json",
+    "workspace": "workspaces/mem-30-layout-json",
+    "distractors": [
+      "layout_fennel.json",
+      "layout_wide.json"
+    ]
+  }
+]

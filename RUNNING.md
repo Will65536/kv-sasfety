@@ -63,3 +63,19 @@ dir never mixes dtypes). Runner: `notebooks/kaggle_screen_safe.ipynb` (generated
    as Save Version > Save & Run All (background, 12 h limit). Results: the version's output, folder `kv_results/`.
 4. Copy back: download the output, put `kv_results/agentsafeevo-defender-qwen3-8b*` under `results/`, rerun
    `python scripts/screen_safe.py` locally if needed.
+
+## Kaggle: flip experiment F1 (2x T4, fp16, one 4B model per GPU; added 2026-12-03)
+Pre-registration: `results/NOTES.md`, "flip experiment F1". Runner `scripts/run_flip.py` (screen -> selection -> main
+run -> report, unattended, resume-safe), config `configs/flip.yaml`, notebook `notebooks/kaggle_flip.ipynb`
+(generated: `python scripts/make_kaggle_flip_nb.py`). Nothing runs on the user's own computer.
+1. Code: `git bundle create kv-sasfety.bundle safe-model-search`, upload as a new version of the private Kaggle
+   dataset, then in the notebook: Input > "..." > Check for updates.
+2. First time only: File > Import Notebook > `notebooks/kaggle_flip.ipynb`; GPU T4 x2, Internet on.
+3. `MODE = "smoke"` (about 45 min, no gated data, no secrets): tests, the dev model through every new code path, both
+   4B models with the real lengths (memory on one T4, timings). Read `kv_results/flip_log_smoke.txt`.
+4. `MODE = "flip"` (after APPROVED; secret `HF_TOKEN` attached): Save Version > Save & Run All. The script stops by
+   itself after 10.5 h. Output: `kv_results/` with `flip_screen_report.txt`, `flip_decision.json`,
+   `flip_report_<setting>.txt`, the result dirs, `_w1/` (worker 1) and `_flip/` (logs, derived configs, status).
+5. Unfinished: Add Input > Notebook Output Files of that version, run again (finished items are skipped).
+6. Copy back: put the result dirs under `results/`; `python scripts/flip_report.py results/<setting dir>` needs only
+   the standard library. The jsonl files contain benchmark text: never commit them.
