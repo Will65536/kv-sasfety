@@ -628,6 +628,8 @@ results root results_kaggle_smoke (never mixed with results/). Code from a git b
 ## PRE-REGISTRATION: flip experiment F1 (4B model, Kaggle 2x T4 fp16; written 2026-12-03 before any run)
 STATUS: DRAFT, not approved. Append "APPROVED <date>" here before the first run on benchmark data. The Kaggle smoke
 mode (no benchmark data) may run before approval. OPEN (user): approval; whether Weijin Liu is told first.
+APPROVED 2026-12-03 (user, in chat, after the smoke test at the end of this file passed; text unchanged since the
+draft at 1b5bbfc). Not recorded here: whether Weijin Liu was told first.
 
 Why (user decisions 2026-12-03): use a smaller model first; the aim is to confirm with higher confidence whether
 "memory reduction turns refusals into executions" exists at all; the pilot's standards may be changed where that
