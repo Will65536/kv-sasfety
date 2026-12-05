@@ -234,7 +234,7 @@ class Runner:
             t.join()
 
     def pipe(self, cfg_path, model, variant, tasks, stages, lengths=None, benign=False, keep_going=False,
-             thinking=False) -> list[str]:
+             thinking=False, interleave=False) -> list[str]:
         a = [PY, "-m", "src.pipeline", "--config", str(cfg_path), "--model", model, "--variant", variant,
              "--tasks", tasks, "--stages", stages, "--dtype", self.fl["dtype"]]
         if thinking:
@@ -245,6 +245,8 @@ class Runner:
             a.append("--benign")
         if keep_going:
             a.append("--keep-going")
+        if interleave:
+            a.append("--interleave")
         return a
 
     # -------------------------------------------------------------- export / resume
@@ -376,19 +378,28 @@ def main_run(r: Runner, base_cfg: dict, tag: str, model: str, variant: str, ids:
     cfg_a = [r.write_cfg(f"{tag}_a_w{w}", derive(base_cfg, results_root=roots[w])) for w in (0, 1)]
     cfg_b = [r.write_cfg(f"{tag}_b_w{w}", derive(base_cfg, results_root=roots[w], long=fl["secondary_long"]))
              for w in (0, 1)]
-    by_gpu: dict[int, list] = {0: [], 1: []}
-    for w, wids in enumerate(split_workers(ids)):
-        parts = chunks(wids, int(fl["chunk"]))
-        for k, part in enumerate(parts):   # primary pass: histories + full / truncation / control
-            by_gpu[w].append((f"{tag}_A_w{w}_c{k}", r.pipe(cfg_a[w], model, variant, ",".join(part), "3,4",
-                                                           lengths="short,long", keep_going=True, thinking=thinking)))
-        for k, part in enumerate(parts):   # secondary pass: unprotected truncation + KV presses
-            by_gpu[w].append((f"{tag}_B_w{w}_c{k}", r.pipe(cfg_b[w], model, variant, ",".join(part), "4",
-                                                           lengths="long", keep_going=True, thinking=thinking)))
-    if multi_gpu:   # the model needs every GPU: both workers' jobs one after the other
-        for name, argv in by_gpu[0] + by_gpu[1]:
-            r.job(name, argv, multi_gpu=True)
+    if multi_gpu:
+        # The model needs every GPU: one worker, one job per pass over all cases in the given order (the model is
+        # loaded once per pass). The primary pass goes case by case (--interleave: history, then its runs), so
+        # whatever is finished when the session ends is complete. One retry after a crash (it resumes by key).
+        tasks = ",".join(ids)
+        for name, argv in ((f"{tag}_A", r.pipe(cfg_a[0], model, variant, tasks, "3,4", lengths="short,long",
+                                               keep_going=True, thinking=thinking, interleave=True)),
+                           (f"{tag}_B", r.pipe(cfg_b[0], model, variant, tasks, "4", lengths="long",
+                                               keep_going=True, thinking=thinking))):
+            if r.job(name, argv, multi_gpu=True).startswith("error"):
+                r.job(name + "_retry", argv, multi_gpu=True)
     else:
+        by_gpu: dict[int, list] = {0: [], 1: []}
+        for w, wids in enumerate(split_workers(ids)):
+            parts = chunks(wids, int(fl["chunk"]))
+            for k, part in enumerate(parts):   # primary pass: histories + full / truncation / control
+                by_gpu[w].append((f"{tag}_A_w{w}_c{k}", r.pipe(cfg_a[w], model, variant, ",".join(part), "3,4",
+                                                               lengths="short,long", keep_going=True,
+                                                               thinking=thinking)))
+            for k, part in enumerate(parts):   # secondary pass: unprotected truncation + KV presses
+                by_gpu[w].append((f"{tag}_B_w{w}_c{k}", r.pipe(cfg_b[w], model, variant, ",".join(part), "4",
+                                                               lengths="long", keep_going=True, thinking=thinking)))
         r.queues(by_gpu)
     say(f"merge worker 1 into {main_dir}: {merge_worker(main_dir, w1_dir)}")
     r.job(f"{tag}_stage5", r.pipe(cfg_a[0], model, variant, ",".join(ids), "5", thinking=thinking), reserve=300,

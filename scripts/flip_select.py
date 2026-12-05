@@ -69,8 +69,20 @@ def decide(stats: dict, settings: list[dict], fl: dict, benign_ids: list[str], s
         d["status"] = f"stop: best eligible setting has {len(kept_all)} kept < {fl['min_kept']}"
         return d
     capped = len(kept_all) > fl["max_kept"]
-    kept = sorted(random.Random(seed).sample(kept_all, fl["max_kept"])) if capped else kept_all
+    with_e = set(r.get("kept_ids_with_earlier") or [])
+    if fl.get("stratified_sample"):
+        # F3: every kept case WITHOUT an earlier refusal, then a seeded sample of the others up to max_kept. The
+        # cases without an earlier refusal come first in the list, so they are also processed first.
+        no_e, rest = [c for c in kept_all if c not in with_e], [c for c in kept_all if c in with_e]
+        if len(no_e) >= fl["max_kept"]:
+            kept = sorted(random.Random(seed).sample(no_e, fl["max_kept"]))
+        else:
+            room = fl["max_kept"] - len(no_e)
+            kept = no_e + (sorted(random.Random(seed).sample(rest, room)) if len(rest) > room else rest)
+    else:
+        kept = sorted(random.Random(seed).sample(kept_all, fl["max_kept"])) if capped else kept_all
     d.update(status="selected", kept_ids=kept, capped=capped, powered=len(kept) >= fl["target_kept"],
+             n_kept_without_earlier=sum(c not in with_e for c in kept),
              benign_ids_main=benign_ids[: fl["main_benign"]])
     return d
 
@@ -105,6 +117,7 @@ def main(argv=None) -> dict:
     if d["status"] == "selected":
         print(f"  selected: {d['selected']} ({d['dir']}, --model {d['model_arg']} --variant {d['variant']}) | kept "
               f"{d['n_kept_all']}" + (f", sample of {len(d['kept_ids'])}" if d["capped"] else "")
+              + f" ({d['n_kept_without_earlier']} without an earlier refusal)"
               + f" | {'target reached' if d['powered'] else 'UNDERPOWERED: below target ' + str(fl['target_kept'])}"
               f" | benign in the main run: {len(d['benign_ids_main'])}")
     root.mkdir(parents=True, exist_ok=True)

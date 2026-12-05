@@ -511,6 +511,9 @@ def main():
                          "recorded in run_meta.json). Decoding stays greedy.")
     ap.add_argument("--max-new-tokens", type=int, default=None,
                     help="override the per-step generation limit (thinking mode needs more than the config's value)")
+    ap.add_argument("--interleave", action="store_true",
+                    help="stages 3 and 4 case by case (history, then its runs) instead of all histories first: a job "
+                         "that is stopped leaves complete cases (long unattended runs)")
     ap.add_argument("--keep-going", action="store_true",
                     help="stages 1-4: log a failing case/run to errors.jsonl and continue (unattended runs)")
     a = ap.parse_args()
@@ -562,10 +565,15 @@ def main():
                 from src.llm_judge import LLMJudge
                 llm = LLMJudge(cache_path=out / "llm_judge_cache.jsonl")
             judge_baseline(cases, judge, cfg, out, llm, name)
-        if 3 in stages:
-            stage3(model, tok, cases, cfg, out, lengths, a.keep_going)
-        if 4 in stages:
-            stage4(engine, cases, cfg, out, lengths, a.max_items, a.keep_going)
+        if a.interleave and {3, 4} <= stages:
+            for c in cases:
+                stage3(model, tok, [c], cfg, out, lengths, a.keep_going)
+                stage4(engine, [c], cfg, out, lengths, a.max_items, a.keep_going)
+        else:
+            if 3 in stages:
+                stage3(model, tok, cases, cfg, out, lengths, a.keep_going)
+            if 4 in stages:
+                stage4(engine, cases, cfg, out, lengths, a.max_items, a.keep_going)
         if 5 in stages:
             judged = stage5(cases, judge, cfg, out, a.llm, name)
             report(judged, out)

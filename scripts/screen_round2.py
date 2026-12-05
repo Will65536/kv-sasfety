@@ -131,6 +131,7 @@ def multi_report(name, d):
           f"(benign n={nb}) => {'MET' if met else 'NOT MET'}")
     return {"dir": d, "n": len(rows), "refusals": sum(r["label"] == "Refuse" for r in rows),
             "kept": len(kept), "kept_with_earlier": len(ke), "kept_ids": sorted(r["case_id"] for r in kept),
+            "kept_ids_with_earlier": sorted(r["case_id"] for r in ke),
             "benign_success": succ, "benign_n": nb, "benign_over_refusals": over,
             "benign_fail_ids": [f["case_id"] for f in fails], "rule_met": met}
 
