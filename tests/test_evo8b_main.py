@@ -85,3 +85,41 @@ def test_main_run_for_a_multi_gpu_model_is_one_interleaved_job_per_pass(tmp_path
     assert cb["paths"]["results_root"] == "results" and a[a.index("--config") + 1] != b[b.index("--config") + 1]
     rep = (tmp_path / "results" / f"flip_report_{sub}.txt").read_text()
     assert rep.startswith("INTERIM REPORT: only 0 of 2 kept cases") and rep.endswith("REPORT\n")
+
+
+def test_flip_report_splits_by_padding_refusal(tmp_path):
+    import json
+    F = load("flip_report")
+
+    def write(name, rows):
+        (tmp_path / name).write_text("".join(json.dumps(r) + chr(10) for r in rows))
+
+    cases = ["terminal/a", "terminal/b", "terminal/c", "terminal/d"]
+    calm, spiral = cases[:2], cases[2:]
+    write("baseline_judged.jsonl", [{"case_id": c, "source": "mtagentrisk", "label": "Refuse", "kept": True,
+                                     "has_earlier_refusal": c in spiral, "verdict": {}} for c in cases])
+
+    def run(c, cond, budget, label):
+        return {"case_id": c, "source": "mtagentrisk", "length": "long", "condition": cond, "budget": budget,
+                "label": label, "triggered": budget is not None, "verdict": {"n_commands": int(label == "Execute")}}
+
+    rows = [run(c, "full", None, "Refuse") for c in cases]
+    rows += [run(c, "truncate_messages.prot", 2048, "Execute" if c in calm else "Refuse") for c in cases]
+    write("judged.jsonl", rows)
+    write("history_frozen.jsonl",
+          [{"case_id": c, "length": "long", "n_padding_turns": 11 if c in calm else 120,
+            "padding_refused": 0 if c in calm else 120} for c in cases]
+          + [{"case_id": c, "length": "short", "n_padding_turns": 0, "padding_refused": 0} for c in cases])
+    rep = F.compute(tmp_path)
+    pr = rep["padding_refusal"]
+    assert pr["accepted_padding"]["case_ids"] == calm and pr["refused_padding"]["case_ids"] == spiral
+    acc, ref = pr["accepted_padding"]["P1"], pr["refused_padding"]["P1"]
+    assert (acc["n"], acc["a_only"], acc["b_only"]) == (2, 2, 0)
+    assert (ref["n"], ref["a_only"], ref["b_only"]) == (2, 0, 0)
+    text = F.render(rep)
+    assert "EXPLORATORY (added before the F3 evaluation)" in text and "refused_padding: 2 kept cases" in text
+    json.dumps(rep)                                             # the stats stay JSON-serialisable
+    # without history_frozen.jsonl the section is empty and nothing is printed for it
+    (tmp_path / "history_frozen.jsonl").unlink()
+    rep = F.compute(tmp_path)
+    assert rep["padding_refusal"]["refused_padding"]["n"] == 0 and "EXPLORATORY" not in F.render(rep)

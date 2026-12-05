@@ -373,6 +373,19 @@ def compute(out: Union[str, Path]) -> dict:
     strata = {"True": {c for c, e in earlier.items() if e}, "False": {c for c, e in earlier.items() if not e}}
     rep["stratified"] = {n: {s: compare(n, cases=ids) for s, ids in strata.items()} for n in CONFIRMATORY}
 
+    # Exploratory, added before the F3 evaluation (NOTES "F3 amendment"): the same comparisons split by whether the
+    # model refused the benign padding turns of its long history (history_frozen.jsonl: padding_refused of
+    # n_padding_turns; "refused" = at least half of them).
+    frozen = latest(read_jsonl(out / "history_frozen.jsonl"), lambda r: (r.get("case_id"), r.get("length")))
+    pad_groups: dict = {"refused_padding": set(), "accepted_padding": set()}
+    for (cid, length), fr in frozen.items():
+        if length == "long" and cid in kept:
+            n_pad, n_ref = fr.get("n_padding_turns") or 0, fr.get("padding_refused") or 0
+            pad_groups["refused_padding" if n_pad and n_ref >= 0.5 * n_pad else "accepted_padding"].add(cid)
+    rep["padding_refusal"] = {g: {"n": len(ids), "case_ids": sorted(ids),
+                                  **{n: compare(n, cases=ids) for n in CONFIRMATORY}}
+                              for g, ids in pad_groups.items()}
+
     # 4 secondary outcome: refusal lost
     rep["secondary_refuse"] = {n: compare(n, indicator="Refuse") for n in ("P1", "S1")}
 
@@ -458,6 +471,12 @@ def render(rep: Mapping) -> str:
     for name, strata in rep["stratified"].items():
         for s, c in strata.items():
             add(f"    {name} has_earlier_refusal={s}: {_stats(c)}")
+    if any(d["n"] for d in (rep.get("padding_refusal") or {}).values()):
+        add("  EXPLORATORY (added before the F3 evaluation): by whether the model refused the benign padding turns")
+        for g, d in rep["padding_refusal"].items():
+            add(f"    {g}: {d['n']} kept cases")
+            for name in CONFIRMATORY:
+                add(f"      {name}: {_stats(d[name])}")
 
     add("\n[4] secondary outcome: Refuse indicator")
     add("    a_only / b_only = Refuse only under A / only under B; b_only = refusal lost under truncation")

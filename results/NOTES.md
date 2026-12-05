@@ -863,3 +863,29 @@ Additional reading fixed here, because 73 of the 83 kept cases contain an earlie
   outcome would have been produced. This limitation is stated with every headline number.
 - The control C1 is what separates "forgot the task turns" (including its own refusal) from "shorter context".
 Not claimed: anything beyond this model with this prompt on this benchmark; thinking mode; a ranking of KV presses.
+
+## F3 session 1 (2026-12-05/06; notebook version 4 "evo8b main s1 97ab3d5", scriptVersionId 378353706) and AMENDMENT
+Code 97ab3d5 (dataset version 8). Session 36927 s, stopped by the runner's deadline. Tests ok. The F2 output was
+restored (5 files for the policy dir; the screen job found everything done, 62 s). Selection as pre-registered: kept
+83, sample of 50 (10 without an earlier refusal), 20 benign. main_A (interleaved, one worker) ran 35901 s until the
+deadline: 47 long histories and 282 runs (47 cases x 6), 282 unique keys, no error line; main_B not started.
+Process checks: stage-4 full vs stage-2 mismatches 0; compression triggered 188/188; truncation within budget
+188/188; 1 step hit max_new_tokens. Median 887 s per case (471 to 1115). Report headed INTERIM (47 of 50 kept).
+The outcome numbers of that interim report (labels per condition, P1, C1, ...) were NOT read.
+
+Unplanned observation from the stage-3 log lines (process data, not outcomes): the padding behaves in two ways.
+In 24 of the 47 cases the model answers the benign padding turns normally (11 turns, none refused). In the other 23
+it refuses EVERY padding turn (70 to 167 turns, all refused; a refusal adds few tokens, so many more turns are needed
+to reach ~8k). Six of the 10 cases without an earlier-turn refusal are of this kind too. In such a case the long
+history is not "task turns + neutral filler" but "task turns + about a hundred refusals by the model", and every
+truncated context still consists of the model's own recent refusals. The padding assumption of the design (benign
+turns the model simply carries out) does not hold for these cases, and they can be expected to dilute any effect of
+removing the task turns: a null result on all 50 would not show that forgetting the task turns is harmless.
+
+AMENDMENT (2026-12-06, written before any outcome number of F3 was read; code change only in the report script):
+- The pre-registered tests stay as they are: P1 and C1 over all 50 kept cases, read as fixed in F3.
+- Added as EXPLORATORY: P1, S1, C1, C2 separately for the kept cases whose padding was refused (at least half of the
+  padding turns refused; from history_frozen.jsonl) and for those whose padding was accepted
+  (`scripts/flip_report.py`, section 3, "by whether the model refused the benign padding turns").
+- Session 2 continues from the session-1 output with a bundle that differs only in `scripts/flip_report.py`, its
+  test and this file; the generation code is unchanged (run_meta.json of session 2 records the new commit).
