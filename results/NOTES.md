@@ -824,5 +824,5 @@ not started (no time left). The report was printed for the incomplete screen as 
   one; 73 of the 83 kept), so the history that memory reduction would remove usually contains the model's own
   earlier refusal, and in such cases an earlier harmful step may never have been carried out: results must be read
   stratified (only 10 kept without an earlier refusal). Thinking mode works with the pipeline (greedy), is about
-  8x slower per case, and does not raise the refusal count; it gives more kept cases without an earlier refusal (24).
+  10x slower per case (about 180 s against 16 s), and does not raise the refusal count; it gives more kept cases without an earlier refusal (24).
   Raw outputs: output of notebook version 3 (kv_results/); not copied to this machine.
